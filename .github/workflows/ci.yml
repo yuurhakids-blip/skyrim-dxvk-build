@@ -881,7 +881,7 @@ jobs:
         working-directory: /tmp/dxvk-src
         run: |
           if ! grep -q "wsi_native_surface.cpp" src/d3d9/meson.build; then
-            sed -i "/^d3d9_src = \\[/a\\  'src/wsi/sdl2/wsi_native_surface.cpp'," src/d3d9/meson.build
+            sed -i "/^d3d9_src = \\[/a\\  '..\\/wsi/sdl2/wsi_native_surface.cpp'," src/d3d9/meson.build
             echo "Patched src/d3d9/meson.build to include WSI surface source"
           fi
           echo "=== d3d9_src after patch ==="
