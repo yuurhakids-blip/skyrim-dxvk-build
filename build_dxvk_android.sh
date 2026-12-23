@@ -17,7 +17,6 @@ sudo apt-get install -y --no-install-recommends \
   mingw-w64-x86-64-dev
 
 # Cache/download NDK
-NDK_CACHE_KEY="ndk-${ANDROID_NDK_VERSION}-linux-v2"
 if [ ! -d "/tmp/android-ndk-${ANDROID_NDK_VERSION}" ]; then
   curl -fsSL --retry 3 --retry-delay 2 -o /tmp/android-ndk.zip \
     "https://dl.google.com/android/repository/android-ndk-${ANDROID_NDK_VERSION}-linux.zip"
@@ -91,6 +90,34 @@ txt = txt.replace(
 )
 ext_h.write_text(txt)
 print('Guarded Windows-only Vulkan extensions for Android')
+"
+
+# Stub out Windows-only library dependencies in meson.build files
+python3 -c "
+from pathlib import Path
+import re
+
+targets = ['d3d9', 'dxgi', 'd3d11', 'dxguid', 'd3dcompiler_43', 'd3dcompiler_47', 'dxbc']
+pattern = re.compile(
+    r\"(?:[\w_]+\.)?find_library\(\s*['\"](" + '|'.join(targets) + r")['\"][^)]*\)\"
+)
+
+for path in Path('.').rglob('meson.build'):
+    lines = path.read_text(encoding='utf-8').splitlines(keepends=True)
+    changed = False
+    out = []
+    for line in lines:
+        if pattern.search(line):
+            lhs = line.split('=', 1)[0].strip() if '=' in line else ''
+            out.append(f'# android-stub: {line}')
+            if lhs:
+                out.append(f'{lhs} = declare_dependency()\n')
+            changed = True
+        else:
+            out.append(line)
+    if changed:
+        path.write_text(''.join(out), encoding='utf-8')
+        print(f'Patched: {path}')
 "
 
 # Patch vulkan-1 references for Android NDK
