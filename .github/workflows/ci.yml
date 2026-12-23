@@ -877,6 +877,16 @@ jobs:
                   print(f"Patched: {path}")
           PY
 
+      - name: Patch d3d9 meson to include WSI surface source
+        working-directory: /tmp/dxvk-src
+        run: |
+          if ! grep -q "wsi_native_surface.cpp" src/d3d9/meson.build; then
+            sed -i "/^d3d9_src = \\[/a\\  'src/wsi/sdl2/wsi_native_surface.cpp'," src/d3d9/meson.build
+            echo "Patched src/d3d9/meson.build to include WSI surface source"
+          fi
+          echo "=== d3d9_src after patch ==="
+          grep -A 3 "^d3d9_src" src/d3d9/meson.build
+
       - name: Create meson cross-compile file
         run: |
           NDK_DIR="/tmp/android-ndk-${ANDROID_NDK_VERSION}"
