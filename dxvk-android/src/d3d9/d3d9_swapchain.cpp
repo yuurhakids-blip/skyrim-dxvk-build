@@ -1160,7 +1160,8 @@ namespace dxvk {
     } else {
       if (m_parent->GetOptions()->tearFree != Tristate::True)
         pDstModes[n++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
-      pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
+      // Disable MAILBOX on Android/Adreno to prevent screen flickering
+      // pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
     return n;

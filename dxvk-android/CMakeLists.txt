@@ -1,3 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(dxvk_d3d9)
+
 # dxvk-native D3D9 (native-1.9.2b, patched for mobile GPUs). Source list and
 # generated shader headers come from a desktop meson build (tools/make_android.py).
 add_library(dxvk_d3d9 SHARED
