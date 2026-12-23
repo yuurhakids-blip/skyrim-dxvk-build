@@ -112,49 +112,7 @@ jobs:
       - name: Patch Win32 WSI provider to use Android surface on Android
         working-directory: /tmp/dxvk-src
         run: |
-          # On Android, DXVK must enable VK_KHR_android_surface instead of
-          # VK_KHR_win32_surface. SDL2 WSI provides Android surface creation.
-          cat > src/dxvk/platform/dxvk_win32_exts.cpp << 'EOF'
-#include "../dxvk_platform_exts.h"
-
-namespace dxvk {
-
-  DxvkPlatformExts DxvkPlatformExts::s_instance;
-
-  std::string_view DxvkPlatformExts::getName() {
-    return "SDL2 WSI (Android)";
-  }
-
-
-  DxvkNameSet DxvkPlatformExts::getInstanceExtensions() {
-    DxvkNameSet names;
-#ifdef __ANDROID__
-    names.add(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
-#else
-    names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-#endif
-    return names;
-  }
-
-
-  DxvkNameSet DxvkPlatformExts::getDeviceExtensions(
-          uint32_t      adapterId) {
-    return DxvkNameSet();
-  }
-
-
-  void DxvkPlatformExts::initInstanceExtensions() {
-
-  }
-
-
-  void DxvkPlatformExts::initDeviceExtensions(
-    const DxvkInstance* instance) {
-
-  }
-
-}
-EOF
+          sed -i 's|names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);|#ifdef __ANDROID__\n    names.add(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);\n#else\n    names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);\n#endif|' src/dxvk/platform/dxvk_win32_exts.cpp
           echo "=== Patched dxvk_win32_exts.cpp ==="
           cat src/dxvk/platform/dxvk_win32_exts.cpp
 
