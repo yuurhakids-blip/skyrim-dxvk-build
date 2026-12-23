@@ -110,6 +110,16 @@ jobs:
           echo "=== Inspecting WSI & Vulkan layout in DXVK source ==="
           find /tmp/dxvk-src/src -maxdepth 3 \( -name "*wsi*" -o -name "*vulkan_loader*" \) || true
 
+      - name: Patch Win32 WSI provider to disable win32_surface on Android
+        working-directory: /tmp/dxvk-src
+        run: |
+          # On Android, DXVK must NOT enable VK_KHR_win32_surface because there
+          # is no HWND/Win32 window. The port registers the real ANativeWindow
+          # through dxvk_native_surface() instead.
+          sed -i 's|names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);|#ifndef __ANDROID__\n    names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);\n#endif|' src/dxvk/platform/dxvk_win32_exts.cpp
+          echo "=== Patched dxvk_win32_exts.cpp ==="
+          cat src/dxvk/platform/dxvk_win32_exts.cpp
+
       - name: Patch util files for Android shim build
         working-directory: /tmp/dxvk-src
         run: |
