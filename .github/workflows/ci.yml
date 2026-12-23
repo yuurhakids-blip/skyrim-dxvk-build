@@ -6,7 +6,7 @@ on:
       dxvk_version:
         description: 'Versi DXVK (tag tanpa awalan v)'
         required: false
-        default: '1.9.2'
+        default: '1.10.3'
         type: string
       dxvk_url:
         description: 'URL tar.gz sumber DXVK (kosongkan untuk pakai GitHub tag otomatis)'
