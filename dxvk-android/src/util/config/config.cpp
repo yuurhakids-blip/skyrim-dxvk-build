@@ -308,6 +308,18 @@ namespace dxvk {
       { "d3d9.swvpIntCount",                "16" },
       { "d3d9.swvpBoolCount",               "16" },
     }} },
+    /* The Elder Scrolls V: Skyrim — Android/DXVK tuning
+       - Limit compiler threads to avoid CPU saturation on mobile
+       - Enable state cache to avoid repeated pipeline compilation
+       - Cap frame latency to prevent input lag / tearing spikes
+       - Limit available memory to avoid OOM on unified memory      */
+    { R"(\\TESV\.exe$)", {{
+      { "dxvk.numCompilerThreads",        "2" },
+      { "dxvk.enableStateCache",          "True" },
+      { "dxgi.numBackBuffers",            "3" },
+      { "dxgi.maxFrameLatency",           "2" },
+      { "d3d9.maxAvailableMemory",        "2048" },
+    }} },
     /* Dead Space uses the a NULL render target instead
        of a 1x1 one if DF24 is NOT supported      */
     { R"(\\Dead Space\.exe$)", {{

@@ -1136,12 +1136,12 @@ namespace dxvk {
         pDstFormats[n++] = { VK_FORMAT_B5G5R5A1_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_R5G5B5A1_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_A1R5G5B5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-      }
+      } break;
 
       case D3D9Format::R5G6B5: {
         pDstFormats[n++] = { VK_FORMAT_B5G6R5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_R5G6B5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-      }
+      } break;
     }
 
     return n;
@@ -1158,9 +1158,14 @@ namespace dxvk {
         pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
       pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
     } else {
+      // Prefer FIFO/FIFO_RELAXED over IMMEDIATE on Android to avoid screen
+      // tearing during UI transitions; IMMEDIATE is last resort.
       if (m_parent->GetOptions()->tearFree != Tristate::True)
+        pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+      pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
+      if (m_parent->GetOptions()->tearFree == Tristate::False)
         pDstModes[n++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
-      // Disable MAILBOX on Android/Adreno to prevent screen flickering
+      // MAILBOX disabled on Android/Adreno to prevent screen flickering
       // pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
