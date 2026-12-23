@@ -69,6 +69,7 @@ jobs:
             -DANDROID_PLATFORM=android-${ANDROID_API} \
             -DANDROID_STL=c++_shared \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=${{ github.workspace }}/build-android \
             -DCMAKE_C_FLAGS="-fPIC -I${{ github.workspace }}/sdlinc" \
             -DCMAKE_CXX_FLAGS="-fPIC -std=c++17 -I${{ github.workspace }}/sdlinc"
           cmake --build . --target dxvk_d3d9 -j$(nproc)
