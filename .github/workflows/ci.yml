@@ -124,6 +124,17 @@ jobs:
             echo "Patched src/d3d9/meson.build to include WSI surface source"
           fi
 
+      - name: Guard Win32-only Vulkan extensions for Android
+        working-directory: /tmp/dxvk-src
+        run: |
+          # VK_EXT_FULL_SCREEN_EXCLUSIVE, VK_KHR_EXTERNAL_MEMORY_WIN32,
+          # VK_KHR_EXTERNAL_SEMAPHORE_WIN32 are Windows-only extensions
+          sed -i 's|DxvkExt extFullScreenExclusive            = { VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME,              DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt extFullScreenExclusive            = { VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME,              DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
+          sed -i 's|DxvkExt khrExternalMemoryWin32            = { VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,              DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt khrExternalMemoryWin32            = { VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,              DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
+          sed -i 's|DxvkExt khrExternalSemaphoreWin32         = { VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,           DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt khrExternalSemaphoreWin32         = { VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,           DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
+          echo "=== Patched dxvk_extensions.h ==="
+          grep -n "ifndef __ANDROID__\|extFullScreenExclusive\|ExternalMemoryWin32\|ExternalSemaphoreWin32" src/dxvk/dxvk_extensions.h
+
       - name: Patch util files for Android shim build
         working-directory: /tmp/dxvk-src
         run: |
