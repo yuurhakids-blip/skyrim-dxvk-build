@@ -4728,6 +4728,10 @@ namespace dxvk {
     for (uint32_t i = 0; i < m_state.gp.state.il.bindingCount(); i++) {
       uint32_t binding = m_state.gp.state.ilBindings[i].binding();
       
+      // Skip invalid bindings (e.g. NullStreamIdx from unmatched shader inputs)
+      if (binding >= MaxNumVertexBindings)
+        continue;
+      
       if (likely(m_state.vi.vertexBuffers[binding].defined())) {
         auto vbo = m_state.vi.vertexBuffers[binding].getDescriptor();
         

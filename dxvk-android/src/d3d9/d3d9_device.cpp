@@ -6199,6 +6199,11 @@ namespace dxvk {
             }
           }
 
+          // Skip attributes that didn't match any vertex element - using
+          // invalid bindings causes vertex explosion / garbage rendering
+          if (attrib.binding == NullStreamIdx)
+            continue;
+
           attrList[i] = attrib;
 
           DxvkVertexBinding binding;
