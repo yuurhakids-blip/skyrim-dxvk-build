@@ -91,7 +91,7 @@ jobs:
 
       - name: Verify and copy Android patch files from repo
         run: |
-          for f in wsi_native_surface.cpp wsi_native_surface.h vulkan_loader.cpp native_sdl2.h; do
+          for f in wsi_native_surface.cpp wsi_native_surface.h wsi_helpers_sdl2.h wsi_mode_sdl2.cpp wsi_monitor_sdl2.cpp wsi_presenter_sdl2.cpp wsi_window_sdl2.cpp native_sdl2.h native_wsi.h vulkan_loader.cpp vulkan_loader.h; do
             if [ ! -f "$f" ]; then
               echo "ERROR: Missing required patch file in repo root: $f"
               exit 1
@@ -102,13 +102,69 @@ jobs:
                    /tmp/dxvk-src/src/vulkan \
                    /tmp/dxvk-src/include/native/wsi
 
-          cp wsi_native_surface.cpp /tmp/dxvk-src/src/wsi/sdl2/
-          cp wsi_native_surface.h /tmp/dxvk-src/src/wsi/sdl2/
-          cp vulkan_loader.cpp /tmp/dxvk-src/src/vulkan/
-          cp native_sdl2.h /tmp/dxvk-src/include/native/wsi/
+          cp wsi_native_surface.cpp wsi_native_surface.h wsi_helpers_sdl2.h wsi_mode_sdl2.cpp wsi_monitor_sdl2.cpp wsi_presenter_sdl2.cpp wsi_window_sdl2.cpp /tmp/dxvk-src/src/wsi/sdl2/
+          cp vulkan_loader.cpp vulkan_loader.h /tmp/dxvk-src/src/vulkan/
+          cp native_sdl2.h native_wsi.h /tmp/dxvk-src/include/native/wsi/
 
           echo "=== Inspecting WSI & Vulkan layout in DXVK source ==="
           find /tmp/dxvk-src/src -maxdepth 3 \( -name "*wsi*" -o -name "*vulkan_loader*" \) || true
+
+      - name: Patch Win32 WSI provider to use Android surface on Android
+        working-directory: /tmp/dxvk-src
+        run: |
+          # On Android, DXVK must enable VK_KHR_android_surface instead of
+          # VK_KHR_win32_surface. SDL2 WSI provides Android surface creation.
+          cat > src/dxvk/platform/dxvk_win32_exts.cpp << 'EOF'
+#include "../dxvk_platform_exts.h"
+
+namespace dxvk {
+
+  DxvkPlatformExts DxvkPlatformExts::s_instance;
+
+  std::string_view DxvkPlatformExts::getName() {
+    return "SDL2 WSI (Android)";
+  }
+
+
+  DxvkNameSet DxvkPlatformExts::getInstanceExtensions() {
+    DxvkNameSet names;
+#ifdef __ANDROID__
+    names.add(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+#else
+    names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+#endif
+    return names;
+  }
+
+
+  DxvkNameSet DxvkPlatformExts::getDeviceExtensions(
+          uint32_t      adapterId) {
+    return DxvkNameSet();
+  }
+
+
+  void DxvkPlatformExts::initInstanceExtensions() {
+
+  }
+
+
+  void DxvkPlatformExts::initDeviceExtensions(
+    const DxvkInstance* instance) {
+
+  }
+
+}
+EOF
+          echo "=== Patched dxvk_win32_exts.cpp ==="
+          cat src/dxvk/platform/dxvk_win32_exts.cpp
+
+      - name: Patch d3d9 meson to include WSI surface source
+        working-directory: /tmp/dxvk-src
+        run: |
+          if ! grep -q "wsi_native_surface.cpp" src/d3d9/meson.build; then
+            sed -i "/^d3d9_src = \\[/a\\  '..\\/wsi\\/sdl2\\/wsi_native_surface.cpp'," src/d3d9/meson.build
+            echo "Patched src/d3d9/meson.build to include WSI surface source"
+          fi
 
       - name: Patch util files for Android shim build
         working-directory: /tmp/dxvk-src
