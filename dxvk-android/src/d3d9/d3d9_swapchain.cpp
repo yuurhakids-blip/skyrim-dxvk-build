@@ -811,7 +811,12 @@ namespace dxvk {
     // Bump our frame id.
     ++m_frameId;
 
-    for (uint32_t i = 0; i < SyncInterval || i < 1; i++) {
+    // Ensure SyncInterval >= 1 to prevent frame mixing between frames.
+    // SyncInterval = 0 (immediate present) causes screen tearing and
+    // frame reuse on Android/Turnip drivers.
+    UINT syncInterval = std::max(SyncInterval, 1u);
+
+    for (uint32_t i = 0; i < syncInterval || i < 1; i++) {
       SynchronizePresent();
 
       // Presentation semaphores and WSI swap chain image
@@ -1158,15 +1163,12 @@ namespace dxvk {
         pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
       pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
     } else {
-      // Prefer FIFO/FIFO_RELAXED over IMMEDIATE on Android to avoid screen
-      // tearing during UI transitions; IMMEDIATE is last resort.
+      // On Android/Turnip, always prefer FIFO/FIFO_RELAXED to avoid
+      // screen tearing and frame mixing during UI transitions.
+      // IMMEDIATE causes visible tearing; MAILBOX causes flicker on Adreno.
       if (m_parent->GetOptions()->tearFree != Tristate::True)
         pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
       pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
-      if (m_parent->GetOptions()->tearFree == Tristate::False)
-        pDstModes[n++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
-      // MAILBOX disabled on Android/Adreno to prevent screen flickering
-      // pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
     return n;
