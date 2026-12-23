@@ -79,17 +79,24 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fPIC -std=c++17"
           cmake --build . --target dxvk_d3d9 -j$(nproc)
 
+      - name: Find and stage built library
+        run: |
+          DXVK_LIB=$(find "${{ github.workspace }}" -name "libdxvk_d3d9.so" -o -name "dxvk_d3d9.so" | head -1)
+          if [ -z "$DXVK_LIB" ]; then
+            echo "ERROR: libdxvk_d3d9.so not found!"
+            find "${{ github.workspace }}" -name "*.so" || true
+            exit 1
+          fi
+          echo "Found library at: $DXVK_LIB"
+          mkdir -p "${GITHUB_WORKSPACE}/artifacts"
+          cp "$DXVK_LIB" "${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
+
       - name: Verify exported symbols
         run: |
           NM="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          LIB="${{ github.workspace }}/build-android/libdxvk_d3d9.so"
+          LIB="${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
           echo "=== Exported symbols ==="
           "$NM" -D --defined-only "$LIB" | grep -E "Direct3DCreate9|dxvk_set|dxvk_native" || true
-
-      - name: Stage built library
-        run: |
-          mkdir -p "${GITHUB_WORKSPACE}/artifacts"
-          cp "${{ github.workspace }}/build-android/libdxvk_d3d9.so" "${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
