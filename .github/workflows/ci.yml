@@ -6,7 +6,7 @@ on:
       dxvk_version:
         description: 'Versi DXVK (tag tanpa awalan v)'
         required: false
-        default: '1.10.3'
+        default: '1.9.2'
         type: string
       dxvk_url:
         description: 'URL tar.gz sumber DXVK (kosongkan untuk pakai GitHub tag otomatis)'
@@ -109,13 +109,6 @@ jobs:
           echo "=== Inspecting WSI & Vulkan layout in DXVK source ==="
           find /tmp/dxvk-src/src -maxdepth 3 \( -name "*wsi*" -o -name "*vulkan_loader*" \) || true
 
-      - name: Patch Win32 WSI provider to use Android surface on Android
-        working-directory: /tmp/dxvk-src
-        run: |
-          sed -i 's|names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);|#ifdef __ANDROID__\n    names.add(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);\n#else\n    names.add(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);\n#endif|' src/dxvk/platform/dxvk_win32_exts.cpp
-          echo "=== Patched dxvk_win32_exts.cpp ==="
-          cat src/dxvk/platform/dxvk_win32_exts.cpp
-
       - name: Patch d3d9 meson to include WSI surface source
         working-directory: /tmp/dxvk-src
         run: |
@@ -123,17 +116,6 @@ jobs:
             sed -i "/^d3d9_src = \\[/a\\  '..\\/wsi\\/sdl2\\/wsi_native_surface.cpp'," src/d3d9/meson.build
             echo "Patched src/d3d9/meson.build to include WSI surface source"
           fi
-
-      - name: Guard Win32-only Vulkan extensions for Android
-        working-directory: /tmp/dxvk-src
-        run: |
-          # VK_EXT_FULL_SCREEN_EXCLUSIVE, VK_KHR_EXTERNAL_MEMORY_WIN32,
-          # VK_KHR_EXTERNAL_SEMAPHORE_WIN32 are Windows-only extensions
-          sed -i 's|DxvkExt extFullScreenExclusive            = { VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME,              DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt extFullScreenExclusive            = { VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME,              DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
-          sed -i 's|DxvkExt khrExternalMemoryWin32            = { VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,              DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt khrExternalMemoryWin32            = { VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,              DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
-          sed -i 's|DxvkExt khrExternalSemaphoreWin32         = { VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,           DxvkExtMode::Optional };|#ifndef __ANDROID__\n    DxvkExt khrExternalSemaphoreWin32         = { VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,           DxvkExtMode::Optional };\n#endif|' src/dxvk/dxvk_extensions.h
-          echo "=== Patched dxvk_extensions.h ==="
-          grep -n "ifndef __ANDROID__\|extFullScreenExclusive\|ExternalMemoryWin32\|ExternalSemaphoreWin32" src/dxvk/dxvk_extensions.h
 
       - name: Patch util files for Android shim build
         working-directory: /tmp/dxvk-src
