@@ -91,7 +91,7 @@ jobs:
 
       - name: Verify and copy Android patch files from repo
         run: |
-          for f in wsi_native_surface.cpp vulkan_loader.cpp native_sdl2.h; do
+          for f in wsi_native_surface.cpp wsi_native_surface.h vulkan_loader.cpp native_sdl2.h; do
             if [ ! -f "$f" ]; then
               echo "ERROR: Missing required patch file in repo root: $f"
               exit 1
@@ -103,6 +103,7 @@ jobs:
                    /tmp/dxvk-src/include/native/wsi
 
           cp wsi_native_surface.cpp /tmp/dxvk-src/src/wsi/sdl2/
+          cp wsi_native_surface.h /tmp/dxvk-src/src/wsi/sdl2/
           cp vulkan_loader.cpp /tmp/dxvk-src/src/vulkan/
           cp native_sdl2.h /tmp/dxvk-src/include/native/wsi/
 
