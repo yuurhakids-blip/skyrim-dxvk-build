@@ -46,7 +46,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             meson ninja-build clang lld \
             glslang-tools file \
-            python3 python3-pip curl unzip git cmake pkg-config ca-certificates
+            python3 python3-pip curl unzip git cmake pkg-config ca-certificates \
+            mingw-w64-x86-64-dev
 
       - name: Cache Android NDK
         id: cache-ndk
@@ -150,68 +151,254 @@ jobs:
           from pathlib import Path
           import re
 
-          # 1. Guard includes & x86 SIMD in src/util/util_bit.h
+          # 1. Replace x86-only bit and SIMD helpers on Android/ARM64.
           bit_h = Path("src/util/util_bit.h")
           if bit_h.exists():
               txt = bit_h.read_text(encoding="utf-8")
-              guard_open = "#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)\n"
-              guard_close = "\n#endif\n"
-              for hdr in ("<x86intrin.h>", "<immintrin.h>", "<intrin.h>"):
-                  target = f"#include {hdr}"
-                  if target in txt and guard_open not in txt:
-                      txt = txt.replace(target, f"{guard_open}{target}{guard_close}")
-
-              # Replace __asm__ blocks with portable fallback when not x86/x64
               txt = re.sub(
-                  r"__asm__\s*(?:volatile)?\s*\([^;]*\);",
-                  "/* android-arm64-stub */",
+                  r'#ifndef _MSC_VER\n.*?#else\n#include <intrin\.h>\n#endif\n',
+                  '#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)\n#ifndef _MSC_VER\n#include <x86intrin.h>\n#else\n#include <intrin.h>\n#endif\n#endif\n',
                   txt,
                   flags=re.S,
+                  count=1,
               )
-
-              # Guard __m128i / _mm_ helpers inside util_bit.h
-              arm_helper = """
-          #if !(defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__))
-          #include <cstring>
-          namespace dxvk::bit {
-            inline uint32_t tzcnt(uint32_t n) { return n ? static_cast<uint32_t>(__builtin_ctz(n)) : 32u; }
-            inline uint64_t tzcnt(uint64_t n) { return n ? static_cast<uint64_t>(__builtin_ctzll(n)) : 64u; }
-          }
-          #endif
-          """
-              if "__m128i" in txt and "android-arm64-stub" in txt:
-                  txt = re.sub(
-                      r"(__m128i\s+eq[01]?\s*=\s*_mm_[^;]*;)",
-                      r"/* \1 */",
-                      txt,
-                  )
-                  txt = txt.replace("reinterpret_cast<const __m128i*>", "reinterpret_cast<const uint8_t*>")
-                  txt = txt.replace("__m128i", "uint64_t")
-                  txt = txt.replace("_mm_cmpeq_epi8", "/* _mm_cmpeq_epi8 */ 0")
-                  txt = txt.replace("_mm_and_si128", "/* _mm_and_si128 */ 0")
-                  txt = txt + arm_helper
+              txt = re.sub(
+                  r'  inline uint32_t tzcnt\(uint32_t n\) \{.*?\n  \}\n\n  inline uint32_t bsf',
+                  '  inline uint32_t tzcnt(uint32_t n) {\n'
+                  '    return n ? static_cast<uint32_t>(__builtin_ctz(n)) : 32u;\n'
+                  '  }\n\n'
+                  '  inline uint32_t bsf',
+                  txt,
+                  flags=re.S,
+                  count=1,
+              )
+              txt = re.sub(
+                  r'  template<typename T>\n  bool bcmpeq\(const T\* a, const T\* b\) \{.*?^  \}\n',
+                  '  template<typename T>\n'
+                  '  bool bcmpeq(const T* a, const T* b) {\n'
+                  '    static_assert(alignof(T) >= 16);\n'
+                  '    return !std::memcmp(a, b, sizeof(T));\n'
+                  '  }\n',
+                  txt,
+                  flags=re.M | re.S,
+                  count=1,
+              )
 
               bit_h.write_text(txt, encoding="utf-8")
 
-          # 2. Guard __m128 / _mm_* in src/util/util_vector.h for non-x86
+          guid_cpp = Path("src/util/com/com_guid.cpp")
+          if guid_cpp.exists():
+              txt = guid_cpp.read_text(encoding="utf-8")
+              txt = txt.replace('#include "../../d3d11/d3d11_interfaces.h"\n', "")
+              txt = txt.replace('#include "../../dxgi/dxgi_interfaces.h"\n', "")
+              guid_cpp.write_text(txt, encoding="utf-8")
+
+          d3d9_include = Path("src/d3d9/d3d9_include.h")
+          if d3d9_include.exists():
+              txt = d3d9_include.read_text(encoding="utf-8")
+              txt = re.sub(
+                  r'#ifndef _MSC_VER\n'
+                  r'typedef struct _D3DDEVINFO_RESOURCEMANAGER\n'
+                  r'\{\n.*?\n'
+                  r'#ifndef __WINE__\n'
+                  r'extern "C" WINUSERAPI WINBOOL WINAPI SetProcessDPIAware\(VOID\);\n'
+                  r'#endif\n'
+                  r'#endif',
+                  '#ifndef _MSC_VER\n'
+                  '#ifndef __ANDROID__\n'
+                  'typedef struct _D3DDEVINFO_RESOURCEMANAGER { char dummy; } D3DDEVINFO_RESOURCEMANAGER, *LPD3DDEVINFO_RESOURCEMANAGER;\n'
+                  '#endif\n'
+                  '#ifndef __WINE__\n'
+                  'extern "C" WINUSERAPI WINBOOL WINAPI SetProcessDPIAware(VOID);\n'
+                  '#endif\n'
+                  '#endif',
+                  txt,
+                  flags=re.S,
+                  count=1,
+              )
+              d3d9_include.write_text(txt, encoding="utf-8")
+
+          # 2. Replace the SSE replaceNaN helper with a scalar implementation.
           vec_h = Path("src/util/util_vector.h")
           if vec_h.exists():
               txt = vec_h.read_text(encoding="utf-8")
-              if "__m128" in txt and "#ifndef DXVK_ANDROID_VEC_GUARD" not in txt:
-                  guard = """
-          #if !(defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__))
-          #define DXVK_ANDROID_VEC_GUARD
-          using __m128 = float[4];
-          inline void _mm_load_ps_stub(float* dst, const float* src) {
-            for (int i = 0; i < 4; ++i) dst[i] = src[i];
-          }
-          #endif
-          """
-                  txt = txt.replace("__m128 value = _mm_load_ps(a.data);", "__m128 value{}; _mm_load_ps_stub(value, a.data);")
-                  txt = txt.replace("__m128 mask = _mm_cmpeq_ps(value, value);", "__m128 mask{};")
-                  txt = txt.replace("_mm_load_ps", "_mm_load_ps_stub")
-                  txt = guard + txt
-                  vec_h.write_text(txt, encoding="utf-8")
+              txt = re.sub(
+                  r'  inline Vector4 replaceNaN\(Vector4 a\) \{.*?\n  \}\n',
+                  '  inline Vector4 replaceNaN(Vector4 a) {\n'
+                  '    Vector4 result;\n'
+                  '    for (uint32_t i = 0; i < 4; ++i)\n'
+                  '      result.data[i] = (a.data[i] != a.data[i]) ? 0.0f : a.data[i];\n'
+                  '    return result;\n'
+                  '  }\n',
+                  txt,
+                  flags=re.S,
+                  count=1,
+              )
+              vec_h.write_text(txt, encoding="utf-8")
+
+          # 3. Remove the remaining _mm_pause dependency on ARM.
+          spin_h = Path("src/util/sync/sync_spinlock.h")
+          if spin_h.exists():
+              txt = spin_h.read_text(encoding="utf-8")
+              txt = txt.replace("_mm_pause();", "asm volatile(\"yield\");")
+              spin_h.write_text(txt, encoding="utf-8")
+
+          # 4. Shared-resource metadata and KMT calls are Windows-only.
+          shared_h = Path("src/util/util_shared_res.h")
+          shared_cpp = Path("src/util/util_shared_res.cpp")
+          if shared_h.exists():
+              txt = shared_h.read_text(encoding="utf-8")
+              txt = txt.replace("      DXGI_FORMAT      Format;", "      uint32_t         Format;")
+              txt = txt.replace("      DXGI_SAMPLE_DESC SampleDesc;", "      struct { uint32_t Count; uint32_t Quality; } SampleDesc;")
+              txt = txt.replace("      D3D11_USAGE      Usage;", "      uint32_t         Usage;")
+              txt = txt.replace("      D3D11_TEXTURE_LAYOUT TextureLayout;", "      uint32_t         TextureLayout;")
+              shared_h.write_text(txt, encoding="utf-8")
+          if shared_cpp.exists():
+              shared_cpp.write_text(
+                  '#include "util_shared_res.h"\n\n'
+                  'namespace dxvk {\n'
+                  '  HANDLE openKmtHandle(HANDLE) { return nullptr; }\n'
+                  '  bool setSharedMetadata(HANDLE, void*, uint32_t) { return false; }\n'
+                  '  bool getSharedMetadata(HANDLE, void*, uint32_t, uint32_t* size) {\n'
+                  '    if (size) *size = 0;\n'
+                  '    return false;\n'
+                  '  }\n'
+                  '}\n',
+                  encoding="utf-8",
+              )
+
+          fence_cpp = Path("src/dxvk/dxvk_fence.cpp")
+          if fence_cpp.exists():
+              txt = fence_cpp.read_text(encoding="utf-8")
+              txt = txt.replace(
+                  "    if (info.sharedHandle != INVALID_HANDLE_VALUE) {",
+                  "#ifdef _WIN32\n"
+                  "    if (info.sharedHandle != INVALID_HANDLE_VALUE) {",
+                  1,
+              )
+              txt = txt.replace(
+                  "    m_thread = dxvk::thread([this] { run(); });",
+                  "#endif\n\n"
+                  "    m_thread = dxvk::thread([this] { run(); });",
+                  1,
+              )
+              txt = txt.replace(
+                  "  HANDLE DxvkFence::sharedHandle() const {\n",
+                  "  HANDLE DxvkFence::sharedHandle() const {\n"
+                  "#ifndef _WIN32\n"
+                  "    return INVALID_HANDLE_VALUE;\n"
+                  "#else\n",
+                  1,
+              )
+              txt = txt.replace(
+                  "    return sharedHandle;\n  }\n}",
+                  "    return sharedHandle;\n"
+                  "#endif\n"
+                  "  }\n}",
+                  1,
+              )
+              fence_cpp.write_text(txt, encoding="utf-8")
+
+          state_cache_cpp = Path("src/dxvk/dxvk_state_cache.cpp")
+          if state_cache_cpp.exists():
+              txt = state_cache_cpp.read_text(encoding="utf-8")
+              txt = txt.replace(
+                  "        m_workerThreads[i].set_priority(ThreadPriority::Lowest);",
+                  "#ifdef _WIN32\n"
+                  "        m_workerThreads[i].set_priority(ThreadPriority::Lowest);\n"
+                  "#endif",
+                  1,
+              )
+              state_cache_cpp.write_text(txt, encoding="utf-8")
+
+          texture_cpp = Path("src/d3d9/d3d9_common_texture.cpp")
+          if texture_cpp.exists():
+              txt = texture_cpp.read_text(encoding="utf-8")
+              shared_block = (
+                  "    if (pSharedHandle) {\n"
+                  "      imageInfo.sharing.type = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT;"
+              )
+              if shared_block not in txt:
+                  raise RuntimeError("D3D9 shared-handle block was not found")
+              txt = txt.replace(
+                  shared_block,
+                  "#ifdef _WIN32\n" + shared_block,
+                  1,
+              )
+              txt = txt.replace(
+                  "      // TODO: validate metadata?\n"
+                  "    }\n\n"
+                  "    if (m_mapping.ConversionFormatInfo.FormatType",
+                  "      // TODO: validate metadata?\n"
+                  "    }\n"
+                  "#else\n"
+                  "    if (pSharedHandle)\n"
+                  "      throw DxvkError(\"D3D9 shared textures are not supported on Android\");\n"
+                  "#endif\n\n"
+                  "    if (m_mapping.ConversionFormatInfo.FormatType",
+                  1,
+              )
+              export_start = "  void D3D9CommonTexture::ExportImageInfo() {\n"
+              export_end = "\n\n  Rc<DxvkImageView> D3D9CommonTexture::CreateView("
+              if export_start not in txt or export_end not in txt:
+                  raise RuntimeError("D3D9 shared-image metadata method was not found")
+              txt = txt.replace(export_start, export_start + "#ifdef _WIN32\n", 1)
+              before, after = txt.split(export_end, 1)
+              if not before.endswith("  }\n"):
+                  raise RuntimeError("Unexpected D3D9 metadata method ending")
+              before = before[:-4] + "#endif\n  }\n"
+              txt = before + export_end + after
+              texture_cpp.write_text(txt, encoding="utf-8")
+
+          surface_cpp = Path("src/d3d9/d3d9_surface.cpp")
+          if surface_cpp.exists():
+              txt = surface_cpp.read_text(encoding="utf-8")
+              get_dc_start = "  HRESULT STDMETHODCALLTYPE D3D9Surface::GetDC(HDC *phDC) {\n"
+              get_dc_end = "\n\n  HRESULT STDMETHODCALLTYPE D3D9Surface::ReleaseDC(HDC hDC) {"
+              release_dc_end = "\n\n  void D3D9Surface::ClearContainer() {"
+              if get_dc_start not in txt or get_dc_end not in txt or release_dc_end not in txt:
+                  raise RuntimeError("D3D9 GDI surface methods were not found")
+              before, rest = txt.split(get_dc_start, 1)
+              get_dc_body, rest = rest.split(get_dc_end, 1)
+              release_body, tail = rest.split(release_dc_end, 1)
+
+              def guard_windows_method(body, android_stub):
+                  body = body.rstrip()
+                  if not body.endswith("  }"):
+                      raise RuntimeError("Unexpected D3D9 GDI method ending")
+                  return (
+                      "#ifdef _WIN32\n"
+                      + body[:-3]
+                      + "#else\n"
+                      + android_stub
+                      + "#endif\n"
+                      + "  }\n"
+                  )
+
+              get_dc_body = guard_windows_method(
+                  get_dc_body,
+                  "    if (phDC) *phDC = nullptr;\n"
+                  "    return D3DERR_NOTAVAILABLE;\n",
+              )
+              release_body = guard_windows_method(
+                  release_body,
+                  "    (void)hDC;\n"
+                  "    return D3DERR_NOTAVAILABLE;\n",
+              )
+              txt = before + get_dc_start + get_dc_body + "\n"
+              txt += get_dc_end[2:] + "\n" + release_body + release_dc_end + tail
+              surface_cpp.write_text(txt, encoding="utf-8")
+
+          d3d9_meson = Path("src/d3d9/meson.build")
+          if d3d9_meson.exists():
+              txt = d3d9_meson.read_text(encoding="utf-8")
+              resource_line = "d3d9_res = wrc_generator.process('version.rc')"
+              if resource_line not in txt:
+                  raise RuntimeError("D3D9 Windows version resource rule was not found")
+              d3d9_meson.write_text(
+                  txt.replace(resource_line, "d3d9_res = []", 1),
+                  encoding="utf-8",
+              )
           PY
 
           cat > src/util/util_luid.cpp << 'EOF'
@@ -240,8 +427,24 @@ jobs:
               return FALSE;
             }
 
-            BOOL SetMonitorDisplayMode(HMONITOR, const DEVMODEW*) {
+            BOOL SetMonitorDisplayMode(HMONITOR, DEVMODEW*) {
               return FALSE;
+            }
+
+            BOOL RestoreMonitorDisplayMode() { return FALSE; }
+
+            void GetWindowClientSize(HWND, UINT* pWidth, UINT* pHeight) {
+              if (pWidth) *pWidth = 0;
+              if (pHeight) *pHeight = 0;
+            }
+
+            void GetMonitorClientSize(HMONITOR, UINT* pWidth, UINT* pHeight) {
+              if (pWidth) *pWidth = 0;
+              if (pHeight) *pHeight = 0;
+            }
+
+            void GetMonitorRect(HMONITOR, RECT* pRect) {
+              if (pRect) *pRect = RECT{};
             }
           }
           EOF
@@ -302,11 +505,18 @@ jobs:
           #ifndef STDMETHODCALLTYPE
           #define STDMETHODCALLTYPE
           #endif
+          #ifndef DUMMYUNIONNAME
+          #define DUMMYUNIONNAME
+          #endif
+          #ifndef DUMMYSTRUCTNAME
+          #define DUMMYSTRUCTNAME
+          #endif
 
           using DWORD = uint32_t;
           using WORD = uint16_t;
           using BYTE = uint8_t;
           using BOOL = int32_t;
+          using VOID = void;
           using LONG = int32_t;
           using ULONG = uint32_t;
           using HRESULT = int32_t;
@@ -316,8 +526,11 @@ jobs:
           using HWND = void*;
           using HDC = void*;
           using HMONITOR = void*;
+          using HCURSOR = void*;
+          using HBITMAP = void*;
           using HMODULE = void*;
           using HINSTANCE = void*;
+          using HKEY = void*;
           using FARPROC = void(*)();
           using LPVOID = void*;
           using LPCSTR = const char*;
@@ -325,25 +538,80 @@ jobs:
           using LPCWSTR = const WCHAR*;
           using LPWSTR = WCHAR*;
           using UINT = unsigned int;
+          using UINT32 = uint32_t;
+          using UINT64 = uint64_t;
           using INT = int;
+          using LSTATUS = LONG;
+          using REGSAM = DWORD;
+          using WINBOOL = BOOL;
           using SIZE_T = size_t;
+          using LONG_PTR = intptr_t;
+          using LRESULT = LONG_PTR;
+          using WPARAM = uintptr_t;
+          using LPARAM = intptr_t;
           using LONGLONG = int64_t;
           using ULONGLONG = uint64_t;
 
           #define CP_UTF8 65001
+          #define CONST const
           #define MONITOR_DEFAULTTOPRIMARY 1
           #define ENUM_CURRENT_SETTINGS ((DWORD)-1)
+          #define DM_BITSPERPEL 0x00040000L
+          #define DM_PELSWIDTH 0x00080000L
+          #define DM_PELSHEIGHT 0x00100000L
           #define DM_DISPLAYFREQUENCY 0x00400000L
+          #define DM_INTERLACED 0x00000002L
+          #define DISPLAY_DEVICE_ATTACHED_TO_DESKTOP 0x00000001
+          #define DISPLAY_DEVICE_MIRRORING_DRIVER 0x00000008
+          #define KEY_READ 0x20019
+          #define REG_NOTIFY_CHANGE_LAST_SET 0x00000004
+          #define REG_DWORD 4
+          #define WAIT_OBJECT_0 0
+          #define WAIT_TIMEOUT 258
+          #define WAIT_FAILED 0xFFFFFFFF
+          #define E_POINTER ((HRESULT)0x80004003L)
+          #define GWLP_WNDPROC (-4)
+          #define GWLP_HINSTANCE (-6)
+          #define WM_NCCALCSIZE 0x0083
+          #define WM_DESTROY 0x0002
+          #define WM_ACTIVATEAPP 0x001C
+          #define WM_SIZE 0x0005
+          #define SWP_NOACTIVATE 0x0010
+          #define SWP_NOZORDER 0x0004
+          #define SWP_FRAMECHANGED 0x0020
+          #define SWP_SHOWWINDOW 0x0040
+          #define SW_MINIMIZE 6
+          #define GWL_STYLE (-16)
+          #define GWL_EXSTYLE (-20)
+          #define WS_OVERLAPPEDWINDOW 0x00CF0000L
+          #define WS_EX_OVERLAPPEDWINDOW 0x00000300L
+          #define WS_VISIBLE 0x10000000L
+          #define WS_EX_TOPMOST 0x00000008L
+          #define HWND_TOPMOST ((HWND)(intptr_t)-1)
 
           struct GUID {
             uint32_t Data1;
             uint16_t Data2;
             uint16_t Data3;
             uint8_t  Data4[8];
+            bool operator==(const GUID& other) const {
+              return __builtin_memcmp(this, &other, sizeof(GUID)) == 0;
+            }
+            bool operator!=(const GUID& other) const {
+              return !(*this == other);
+            }
           };
           using IID = GUID;
           using REFIID = const GUID&;
           using REFCLSID = const GUID&;
+          using REFGUID = const GUID&;
+
+          struct IUnknown {
+            virtual HRESULT QueryInterface(REFIID, void**) = 0;
+            virtual ULONG AddRef() = 0;
+            virtual ULONG Release() = 0;
+            virtual ~IUnknown() = default;
+          };
 
           struct LUID {
             DWORD LowPart;
@@ -352,7 +620,13 @@ jobs:
           using PLUID = LUID*;
 
           struct RECT { LONG left, top, right, bottom; };
+          struct RGNDATA;
           struct POINT { LONG x, y; };
+          struct SECURITY_ATTRIBUTES {
+            DWORD nLength;
+            void* lpSecurityDescriptor;
+            BOOL bInheritHandle;
+          };
           struct LARGE_INTEGER { LONGLONG QuadPart; };
           struct PALETTEENTRY { BYTE peRed; BYTE peGreen; BYTE peBlue; BYTE peFlags; };
           struct CRITICAL_SECTION {
@@ -377,6 +651,7 @@ jobs:
 
           struct DEVMODEW {
             WCHAR dmDeviceName[32];
+            WORD dmSize;
             DWORD dmFields;
             DWORD dmBitsPerPel;
             DWORD dmPelsWidth;
@@ -385,19 +660,58 @@ jobs:
             DWORD dmDisplayFrequency;
           };
 
+          struct DISPLAY_DEVICEA {
+            DWORD cb;
+            char DeviceName[32];
+            char DeviceString[128];
+            DWORD StateFlags;
+            char DeviceID[128];
+            char DeviceKey[128];
+          };
+
+          using WNDPROC = LRESULT (CALLBACK *)(HWND, UINT, WPARAM, LPARAM);
+          struct ICONINFO {
+            BOOL fIcon;
+            DWORD xHotspot;
+            DWORD yHotspot;
+            HBITMAP hbmMask;
+            HBITMAP hbmColor;
+          };
+
           struct D3DKMT_CREATEDCFROMMEMORY { void* pMemory; };
           struct D3DKMT_DESTROYDCFROMMEMORY { HANDLE hDc; };
 
           #define TRUE 1
           #define FALSE 0
+          #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
           #define S_OK ((HRESULT)0L)
+          #define S_FALSE ((HRESULT)1L)
           #define E_FAIL ((HRESULT)0x80004005L)
           #define E_NOINTERFACE ((HRESULT)0x80004002L)
+          #define E_INVALIDARG ((HRESULT)0x80070057L)
+          #define E_NOTIMPL ((HRESULT)0x80004001L)
+          #define DXGI_ERROR_MORE_DATA ((HRESULT)0x887A0021L)
+          #define DXGI_ERROR_NOT_FOUND ((HRESULT)0x887A0002L)
           #define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
           #define FAILED(hr) (((HRESULT)(hr)) < 0)
+          #define MAKE_HRESULT(sev, fac, code) ((HRESULT)(((uint32_t)(sev) << 31) | ((uint32_t)(fac) << 16) | (uint32_t)(code)))
           #define __stdcall
           #define __cdecl
           #define FORCEINLINE inline
+          #define MIDL_INTERFACE(x) struct
+          #define __uuidof(type) GUID{}
+          #define DEFINE_GUID(name, ...) extern const GUID name
+          #define __CRT_UUID_DECL(...)
+          #define DECLARE_INTERFACE_IID_(iface, base, iid) struct iface : public base
+          #define DECLARE_INTERFACE_(iface, base) struct iface : public base
+          #define STDMETHOD(method) virtual HRESULT STDMETHODCALLTYPE method
+          #define STDMETHOD_(type, method) virtual type STDMETHODCALLTYPE method
+          #define THIS
+          #define THIS_
+          #define PURE = 0
+          #define WINUSERAPI
+          #define __MSABI_LONG(x) x
+          #define interface struct
 
           inline BOOL AllocateLocallyUniqueId(PLUID luid) {
             if (!luid) return FALSE;
@@ -409,11 +723,53 @@ jobs:
           inline int WideCharToMultiByte(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, BOOL*) { return 0; }
           inline int MultiByteToWideChar(UINT, DWORD, LPCSTR, int, LPWSTR, int) { return 0; }
           inline HMODULE GetModuleHandleW(LPCWSTR) { return nullptr; }
+          inline HMODULE GetModuleHandleA(LPCSTR) { return nullptr; }
+          inline LONG_PTR GetWindowLongPtrW(HWND, int) { return 0; }
+          inline LONG_PTR GetWindowLongPtrA(HWND, int) { return 0; }
+          inline LONG_PTR SetWindowLongPtrW(HWND, int, LONG_PTR) { return 0; }
+          inline LONG_PTR SetWindowLongPtrA(HWND, int, LONG_PTR) { return 0; }
           inline HMODULE LoadLibraryA(LPCSTR) { return nullptr; }
+          inline BOOL FreeLibrary(HMODULE) { return FALSE; }
+          inline HANDLE CreateEventA(SECURITY_ATTRIBUTES*, BOOL, BOOL, LPCSTR) { return nullptr; }
+          inline DWORD WaitForSingleObject(HANDLE, DWORD) { return WAIT_FAILED; }
+          inline BOOL CloseHandle(HANDLE) { return FALSE; }
+          extern "C" inline BOOL SetProcessDPIAware() { return TRUE; }
           inline FARPROC GetProcAddress(HMODULE, LPCSTR) { return nullptr; }
           inline HMONITOR MonitorFromPoint(POINT, DWORD) { return nullptr; }
           inline BOOL GetMonitorInfoW(HMONITOR, MONITORINFO*) { return FALSE; }
           inline LONG ChangeDisplaySettingsExW(LPCWSTR, DEVMODEW*, HWND, DWORD, LPVOID) { return 0; }
+          inline BOOL EnumDisplayDevicesA(LPCSTR, DWORD, DISPLAY_DEVICEA*, DWORD) { return FALSE; }
+          inline BOOL GetCursorPos(POINT*) { return FALSE; }
+          inline BOOL SetCursorPos(INT, INT) { return FALSE; }
+          inline HCURSOR SetCursor(HCURSOR cursor) { return cursor; }
+          inline HBITMAP CreateBitmap(INT, INT, UINT, UINT, const void*) { return nullptr; }
+          inline BOOL DestroyCursor(HCURSOR) { return TRUE; }
+          inline HCURSOR CreateIconIndirect(const ICONINFO*) { return nullptr; }
+          inline BOOL DeleteObject(HBITMAP) { return TRUE; }
+          inline BOOL IsWindowUnicode(HWND) { return FALSE; }
+          inline LRESULT DefWindowProcW(HWND, UINT, WPARAM, LPARAM) { return 0; }
+          inline LRESULT DefWindowProcA(HWND, UINT, WPARAM, LPARAM) { return 0; }
+          inline LRESULT CallWindowProcW(WNDPROC, HWND, UINT, WPARAM, LPARAM) { return 0; }
+          inline LRESULT CallWindowProcA(WNDPROC, HWND, UINT, WPARAM, LPARAM) { return 0; }
+          inline BOOL SetWindowPos(HWND, HWND, INT, INT, INT, INT, UINT) { return FALSE; }
+          inline BOOL GetWindowRect(HWND, RECT*) { return FALSE; }
+          inline LONG GetWindowLongW(HWND, INT) { return 0; }
+          inline LONG SetWindowLongW(HWND, INT, LONG) { return 0; }
+          inline BOOL IsWindow(HWND) { return FALSE; }
+          inline BOOL IsWindowVisible(HWND) { return FALSE; }
+          inline BOOL ShowWindow(HWND, INT) { return FALSE; }
+          inline BOOL IsIconic(HWND) { return FALSE; }
+          inline BOOL PostMessageW(HWND, UINT, WPARAM, LPARAM) { return FALSE; }
+          inline DWORD GetCurrentThreadId() { return 0; }
+          inline LSTATUS RegOpenKeyExA(HKEY, LPCSTR, DWORD, REGSAM, HKEY*) { return 1; }
+          inline LSTATUS RegQueryValueExA(HKEY, LPCSTR, DWORD*, DWORD*, BYTE*, DWORD*) { return 1; }
+          inline LSTATUS RegNotifyChangeKeyValue(HKEY, BOOL, DWORD, HANDLE, BOOL) { return 1; }
+          inline LSTATUS RegCloseKey(HKEY) { return 0; }
+          #define HKEY_CURRENT_USER ((HKEY)(intptr_t)-1)
+          #define GetModuleHandle GetModuleHandleA
+          #define GetWindowLongPtr GetWindowLongPtrW
+          #define SetWindowLongPtr SetWindowLongPtrW
+          #define LoadLibrary LoadLibraryA
           EOF
 
           for h in objbase.h unknwn.h guiddef.h winnt.h winbase.h windef.h wingdi.h winuser.h shlobj.h; do
@@ -423,22 +779,72 @@ jobs:
           EOF
           done
 
+          cp /usr/x86_64-w64-mingw32/include/d3d9*.h /tmp/android-win-shims/
+          mv /tmp/android-win-shims/d3d9.h /tmp/android-win-shims/d3d9_sdk.h
           cat > /tmp/android-win-shims/d3d9.h << 'EOF'
           #pragma once
-          #include "windows.h"
-          struct IDirect3D9;
-          struct IDirect3DDevice9;
-          using D3DFORMAT = uint32_t;
-          using D3DPOOL = uint32_t;
-          #define D3D_SDK_VERSION 32
+          #include "d3d9_sdk.h"
           EOF
 
-          for h in d3d9types.h d3d9caps.h d3d11.h d3d11_1.h d3d11_2.h d3d11_3.h d3d11_4.h dxgi.h dxgi1_2.h dxgi1_3.h dxgi1_4.h dxgi1_5.h dxgi1_6.h d3dcommon.h; do
+          cat > /tmp/android-win-shims/d3dcommon.h << 'EOF'
+          #pragma once
+          #include "d3d9.h"
+          struct ID3DBlob : IUnknown {
+            virtual void* STDMETHODCALLTYPE GetBufferPointer() = 0;
+            virtual SIZE_T STDMETHODCALLTYPE GetBufferSize() = 0;
+          };
+          EOF
+
+          for h in d3d11.h d3d11_2.h d3d11_3.h d3d11_4.h dxgi.h dxgi1_2.h dxgi1_3.h dxgi1_4.h dxgi1_5.h dxgi1_6.h; do
             cat > "/tmp/android-win-shims/${h}" << 'EOF'
           #pragma once
           #include "d3d9.h"
           EOF
           done
+
+          cat > /tmp/android-win-shims/dxgi.h << 'EOF'
+          #pragma once
+          #include "d3d9.h"
+          enum DXGI_FORMAT : uint32_t {
+            DXGI_FORMAT_UNKNOWN = 0,
+            DXGI_FORMAT_R16G16B16A16_FLOAT = 10,
+            DXGI_FORMAT_R10G10B10A2_UNORM = 24,
+            DXGI_FORMAT_R8G8B8A8_UNORM = 28,
+            DXGI_FORMAT_B8G8R8A8_UNORM = 87,
+            DXGI_FORMAT_B8G8R8X8_UNORM = 88,
+          };
+          struct DXGI_SAMPLE_DESC { UINT Count; UINT Quality; };
+          EOF
+
+          cat > /tmp/android-win-shims/d3d11_4.h << 'EOF'
+          #pragma once
+          #include "dxgi.h"
+          enum D3D11_USAGE : uint32_t {
+            D3D11_USAGE_DEFAULT = 0,
+            D3D11_USAGE_IMMUTABLE = 1,
+            D3D11_USAGE_DYNAMIC = 2,
+            D3D11_USAGE_STAGING = 3,
+          };
+          enum D3D11_TEXTURE_LAYOUT : uint32_t {
+            D3D11_TEXTURE_LAYOUT_UNDEFINED = 0,
+            D3D11_TEXTURE_LAYOUT_ROW_MAJOR = 1,
+            D3D11_TEXTURE_LAYOUT_64K_STANDARD_SWIZZLE = 2,
+          };
+          #define D3D11_BIND_SHADER_RESOURCE 0x8
+          #define D3D11_BIND_RENDER_TARGET 0x20
+          #define D3D11_RESOURCE_MISC_SHARED 0x2
+          EOF
+
+          cat > /tmp/android-win-shims/d3d11_1.h << 'EOF'
+          #pragma once
+          #include "d3d9.h"
+          struct ID3DUserDefinedAnnotation : IUnknown {
+            virtual INT STDMETHODCALLTYPE BeginEvent(LPCWSTR Name) = 0;
+            virtual INT STDMETHODCALLTYPE EndEvent() = 0;
+            virtual void STDMETHODCALLTYPE SetMarker(LPCWSTR Name) = 0;
+            virtual BOOL STDMETHODCALLTYPE GetStatus() = 0;
+          };
+          EOF
 
       - name: Patch Windows-only library checks in meson.build
         working-directory: /tmp/dxvk-src
@@ -490,8 +896,8 @@ jobs:
           endian = 'little'
 
           [built-in options]
-          c_args = ['-fPIC', '-isystem', '/tmp/android-win-shims', '-isystem', '/tmp/android-sdl2-shim']
-          cpp_args = ['-fPIC', '-std=c++17', '-isystem', '/tmp/android-win-shims', '-isystem', '/tmp/android-sdl2-shim', '-I/tmp/dxvk-src/include/native', '-I/tmp/dxvk-src/include/native/wsi']
+          c_args = ['-fPIC', '-fdeclspec', '-fms-extensions', '-isystem', '/tmp/android-win-shims', '-isystem', '/tmp/android-sdl2-shim']
+          cpp_args = ['-fPIC', '-std=c++17', '-fdeclspec', '-fms-extensions', '-isystem', '/tmp/android-win-shims', '-isystem', '/tmp/android-sdl2-shim', '-I/tmp/dxvk-src/include/native', '-I/tmp/dxvk-src/include/native/wsi']
           c_link_args = ['-L/tmp/ndk-stubs', '-lvulkan', '-Wl,--allow-shlib-undefined']
           cpp_link_args = ['-L/tmp/ndk-stubs', '-lvulkan', '-Wl,--allow-shlib-undefined']
           CROSS_EOF
@@ -502,6 +908,9 @@ jobs:
           meson setup build \
             --cross-file /tmp/android_cross.txt \
             --buildtype=release \
+            -Denable_d3d10=false \
+            -Denable_d3d11=false \
+            -Denable_dxgi=false \
             --wipe
 
       - name: Build DXVK
@@ -511,7 +920,7 @@ jobs:
 
       - name: Stage built library in workspace
         run: |
-          DXVK_LIB=$(find /tmp/dxvk-src/build -maxdepth 4 \( -name "libdxvk_d3d9.so" -o -name "dxvk_d3d9.so" \) | head -1)
+          DXVK_LIB=$(find /tmp/dxvk-src/build -maxdepth 4 \( -name "d3d9.so" -o -name "libd3d9.so" -o -name "libdxvk_d3d9.so" -o -name "dxvk_d3d9.so" \) | head -1)
           if [ -z "$DXVK_LIB" ]; then
             echo "ERROR: libdxvk_d3d9.so not found!"
             find /tmp/dxvk-src/build -name "*.so" || true
