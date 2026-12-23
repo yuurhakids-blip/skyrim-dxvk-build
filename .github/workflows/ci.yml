@@ -56,8 +56,8 @@ jobs:
         run: |
           echo "ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - name: Build SDL2 for Android
-        working-directory: ${{ github.workspace }}/SDL2-android
+      - name: Build DXVK + SDL2 for Android
+        working-directory: ${{ github.workspace }}
         run: |
           export ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}
           export PATH="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
@@ -68,44 +68,22 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-${ANDROID_API} \
             -DANDROID_STL=c++_shared \
-            -DSDL_SHARED=ON \
-            -DSDL_STATIC=OFF \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="-fPIC" \
-            -DCMAKE_CXX_FLAGS="-fPIC -std=c++17"
-          cmake --build . -j$(nproc)
-
-      - name: Build DXVK for Android
-        working-directory: ${{ github.workspace }}/dxvk-android
-        run: |
-          export ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}
-          export PATH="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          export SDL2_BUILD=${{ github.workspace }}/SDL2-android/build-android
-          export SDLINC_DIR=${{ github.workspace }}/sdlinc
-          mkdir -p build-android
-          cd build-android
-          cmake .. \
-            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-${ANDROID_API} \
-            -DANDROID_STL=c++_shared \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_FIND_ROOT_PATH=$SDL2_BUILD \
-            -DCMAKE_C_FLAGS="-fPIC -I$SDLINC_DIR" \
-            -DCMAKE_CXX_FLAGS="-fPIC -std=c++17 -I$SDLINC_DIR"
+            -DCMAKE_C_FLAGS="-fPIC -I${{ github.workspace }}/sdlinc" \
+            -DCMAKE_CXX_FLAGS="-fPIC -std=c++17 -I${{ github.workspace }}/sdlinc"
           cmake --build . --target dxvk_d3d9 -j$(nproc)
 
       - name: Verify exported symbols
         run: |
           NM="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          LIB="${{ github.workspace }}/dxvk-android/build-android/libdxvk_d3d9.so"
+          LIB="${{ github.workspace }}/build-android/libdxvk_d3d9.so"
           echo "=== Exported symbols ==="
           "$NM" -D --defined-only "$LIB" | grep -E "Direct3DCreate9|dxvk_set|dxvk_native" || true
 
       - name: Stage built library
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/artifacts"
-          cp "${{ github.workspace }}/dxvk-android/build-android/libdxvk_d3d9.so" "${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
+          cp "${{ github.workspace }}/build-android/libdxvk_d3d9.so" "${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
