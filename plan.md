@@ -29,3 +29,9 @@ tetapi di `__ANDROID__` dua entri (`khrExternalMemoryWin32`,
 - Download artefak `libdxvk_d3d9-android-aarch64-1.10.3`.
 - Salin ke `build/output/` dan `build/app604/lib/arm64-v8a/`, rebuild APK.
 - Uji di perangkat, cek `log.txt` untuk error setelah device creation / swapchain / present.
+
+## Fix 3 (diterapkan setelah log 24 Dec 12:04)
+- Device creation BERHASIL sampai `DxvkDevice` dibuat; semua ext/feature/queue OK.
+- Crash: `std::bad_alloc` (SIGABRT) di `DxvkStateCache::readCacheFile+0x114` -> `operator new`.
+- Penyebab: `std::string(getCacheFileName().begin(), getCacheFileName().end())` memakai iterator dari dua temporary `std::string` berbeda. Nama `app_process64.dxvk-cache` (24 char) melebihi SSO libc++ (22), jadi dialokasikan di heap; selisih pointer dua alokasi berbeda menjadi ukuran raksasa -> bad_alloc.
+- Fix: simpan `std::string cacheFileName = getCacheFileName();` sekali di constructor (new file), `readCacheFile`, dan `writerFunc`.

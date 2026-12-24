@@ -161,13 +161,16 @@ namespace dxvk {
     if (newFile) {
       Logger::warn("DXVK: Creating new state cache file");
 
-      // Start with an empty file
-      std::ofstream file(std::string(getCacheFileName().begin(), getCacheFileName().end()),
+      // Start with an empty file. Keep one string alive: calling
+      // getCacheFileName() twice yields two distinct temporaries whose
+      // (possibly heap-allocated) buffers cannot be used as one range.
+      std::string cacheFileName = getCacheFileName();
+      std::ofstream file(cacheFileName,
         std::ios_base::binary |
         std::ios_base::trunc);
 
       if (!file && env::createDirectory(getCacheDir())) {
-        file = std::ofstream(std::string(getCacheFileName().begin(), getCacheFileName().end()),
+        file = std::ofstream(cacheFileName,
           std::ios_base::binary |
           std::ios_base::trunc);
       }
@@ -376,7 +379,8 @@ namespace dxvk {
 
   bool DxvkStateCache::readCacheFile() {
     // Open state file and just fail if it doesn't exist
-    std::ifstream ifile(std::string(getCacheFileName().begin(), getCacheFileName().end()), std::ios_base::binary);
+    std::string cacheFileName = getCacheFileName();
+    std::ifstream ifile(cacheFileName, std::ios_base::binary);
 
     if (!ifile) {
       Logger::warn("DXVK: No state cache file found");
@@ -963,7 +967,8 @@ namespace dxvk {
       }
 
       if (!file.is_open()) {
-        file.open(std::string(getCacheFileName().begin(), getCacheFileName().end()),
+        std::string cacheFileName = getCacheFileName();
+        file.open(cacheFileName,
           std::ios_base::binary |
           std::ios_base::app);
       }
