@@ -45,5 +45,7 @@ dxvk_d3d9.so
 .DS_Store
 Thumbs.db
 
-# Generated
-generated/
+# Note: generated/ is NOT ignored - HUD shader headers must be committed
+# for builds to work. Only build artifacts below are ignored:
+# build*/
+# build-android/
