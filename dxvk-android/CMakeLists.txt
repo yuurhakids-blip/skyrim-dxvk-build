@@ -131,6 +131,15 @@ target_include_directories(dxvk_d3d9 PRIVATE
 target_include_directories(dxvk_d3d9 PUBLIC include/native/directx include/native/windows include/native)
 target_compile_definitions(dxvk_d3d9 PRIVATE NOMINMAX _WIN32_WINNT=0xa00 DXVK_NATIVE
     DXVK_WSI_SDL2 DXVK_PLATFORM_LINUX _FILE_OFFSET_BITS=64)
-target_compile_options(dxvk_d3d9 PRIVATE -O2 "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdint>" "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring>"
+# Match GitHub Actions workflow 1.10.3.yml build flags:
+# -fPIC: required for Android shared libraries (without it, dlopen fails → GLES fallback)
+# -O2/Release: optimization
+# -std=c++17: C++ standard
+target_compile_options(dxvk_d3d9 PRIVATE
+    -fPIC
+    -O2
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdint>"
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring>"
     -Wno-deprecated-declarations -Wno-everything -fvisibility=default)
-target_link_libraries(dxvk_d3d9 PRIVATE vulkan $<$<BOOL:${ANDROID}>:log>)
+target_compile_options(dxvk_d3d9 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=c++17>)
+target_link_libraries(dxvk_d3d9 PRIVATE SDL2 vulkan $<$<BOOL:${ANDROID}>:log>)
