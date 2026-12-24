@@ -41,3 +41,19 @@ tetapi di `__ANDROID__` dua entri (`khrExternalMemoryWin32`,
 - Crash `bad_alloc` hilang. Kegagalan baru: `err: Failed to create swap chain`, CreateDevice mengembalikan D3DERR_NOTAVAILABLE (0x8876086a), Skyrim menampilkan "Failed to initialize renderer".
 - Root cause: `dxvk::vk::Presenter::createSurface()` di `src/vulkan/vulkan_presenter.cpp` pada `#ifdef __ANDROID__` hanya `VkResult status = VK_SUCCESS;` (no-op) dan tidak pernah memanggil `wsi::createSurface()`. Akibatnya `m_surface` tetap `VK_NULL_HANDLE`, lalu `recreateSwapChain()` gagal di query surface capabilities/formats/present modes.
 - Fix: panggil `wsi::createSurface(m_window, m_vki, &m_surface)` (SDL2 WSI -> vkCreateAndroidSurfaceKHR via ANativeWindow SDL) dan cek `vkGetPhysicalDeviceSurfaceSupportKHR`; tambahkan log VkResult di tiap tahap swapchain creation untuk diagnosis berikutnya.
+
+## Fix 5 (diterapkan setelah log 24 Dec 12:26 + debuggerd backtrace)
+- Gejala: CreateDevice tidak pernah kembali (log "CreateDevice 960x540" tanpa "CreateDevice ->"),
+  main thread (SDLThread tid 6472) 0 frame, watchdog melaporkan idle.
+- Backtrace debuggerd: SDLThread macet di
+  `DxvkShader::DxvkShader` <- `HudRenderer::createTextShaders` <- `HudRenderer::HudRenderer`
+  <- `Hud::createHud` <- `D3D9SwapChainEx::CreateHud` <- `D3D9SwapChainEx` ctor
+  <- `D3D9DeviceEx::ResetSwapChain` <- `CreateDeviceEx` <- `B_IDirect3D9_CreateDevice`.
+- Root cause: `dxvk-android/generated/hud_text_vert.h`, `hud_text_frag.h`,
+  `hud_graph_vert.h`, `hud_graph_frag.h` adalah stub `{ 0 }` (SPIR-V tidak valid).
+  Iterator SPIR-V di `DxvkShader` membaca word count 0 sehingga loop analisis tidak pernah maju.
+- Fix: generate header SPIR-V asli dari `src/dxvk/hud/shaders/*.vert|frag` dengan
+  `glslangValidator -V --quiet --vn <base>`, commit header hasil generate, dan tambahkan
+  step generate + verifikasi magic `0x07230203` di workflow `1.10.3.yml`.
+- Commit: `79cb48c`; Actions run `51518206518` sukses; artefak dipasang ke APK 57 MB
+  di `build/output/skyrim_gfx-signed.apk` dan `/sdcard/Download/skyrim_gfx-signed.apk`.
