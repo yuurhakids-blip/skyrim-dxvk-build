@@ -33,6 +33,9 @@ namespace dxvk::hud {
     context->bindResourceView   (0, m_fontView, nullptr);
     
     m_mode        = Mode::RenderNone;
+    // Adreno 640 / Skyrim: surfaceSize must be the render target size (e.g. 960x540),
+    // not the window size (2400x1080). Using window size causes HUD text and lines
+    // to be scaled incorrectly, resulting in overlap or tiny/oversized UI.
     m_scale       = scale;
     m_surfaceSize = surfaceSize;
     m_context     = context;
