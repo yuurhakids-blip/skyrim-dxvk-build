@@ -2,6 +2,10 @@
 
 #include "../dxvk/dxvk_format.h"
 
+#ifdef __ANDROID__
+#include "../wsi/wsi_presenter.h"
+#endif
+
 namespace dxvk::vk {
 
   Presenter::Presenter(
@@ -128,15 +132,21 @@ namespace dxvk::vk {
         status = m_vki->vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
             m_device.adapter, m_surface, &caps);
       }
-      if (status != VK_SUCCESS)
+      if (status != VK_SUCCESS) {
+        Logger::err(str::format("Presenter: vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed: ", status));
         return status;
+      }
     }
 
-    if ((status = getSupportedFormats(formats, desc)) != VK_SUCCESS)
+    if ((status = getSupportedFormats(formats, desc)) != VK_SUCCESS) {
+      Logger::err(str::format("Presenter: failed to query surface formats: ", status));
       return status;
+    }
 
-    if ((status = getSupportedPresentModes(modes, desc)) != VK_SUCCESS)
+    if ((status = getSupportedPresentModes(modes, desc)) != VK_SUCCESS) {
+      Logger::err(str::format("Presenter: failed to query present modes: ", status));
       return status;
+    }
 
     // Select actual swap chain properties and create swap chain
     m_info.format       = pickFormat(formats.size(), formats.data(), desc.numFormats, desc.formats);
@@ -188,14 +198,18 @@ namespace dxvk::vk {
       "\n  Exclusive FS: ", desc.fullScreenExclusive));
     
     if ((status = m_vkd->vkCreateSwapchainKHR(m_vkd->device(),
-        &swapInfo, nullptr, &m_swapchain)) != VK_SUCCESS)
+        &swapInfo, nullptr, &m_swapchain)) != VK_SUCCESS) {
+      Logger::err(str::format("Presenter: vkCreateSwapchainKHR failed: ", status));
       return status;
+    }
     
     // Acquire images and create views
     std::vector<VkImage> images;
 
-    if ((status = getSwapImages(images)) != VK_SUCCESS)
+    if ((status = getSwapImages(images)) != VK_SUCCESS) {
+      Logger::err(str::format("Presenter: vkGetSwapchainImagesKHR failed: ", status));
       return status;
+    }
     
     // Update actual image count
     m_info.imageCount = images.size();
@@ -479,8 +493,24 @@ namespace dxvk::vk {
       return VK_ERROR_OUT_OF_HOST_MEMORY; // just abuse this
     }
 #else
-    // Android surface creation is handled by SDL2 WSI layer
-    VkResult status = VK_SUCCESS;
+    // Android surface creation is handled by the SDL2 WSI layer.
+    // DXVK 1.10 dropped this call from the presenter upstream, leaving
+    // m_surface as VK_NULL_HANDLE and making every swap chain query fail.
+    VkResult status = wsi::createSurface(m_window, m_vki, &m_surface);
+
+    if (status != VK_SUCCESS)
+      return status;
+
+    VkBool32 supportStatus = VK_FALSE;
+
+    if ((status = m_vki->vkGetPhysicalDeviceSurfaceSupportKHR(m_device.adapter,
+        m_device.queueFamily, m_surface, &supportStatus)) != VK_SUCCESS)
+      return status;
+
+    if (!supportStatus) {
+      m_vki->vkDestroySurfaceKHR(m_vki->instance(), m_surface, nullptr);
+      return VK_ERROR_OUT_OF_HOST_MEMORY; // just abuse this
+    }
 #endif
 
     return VK_SUCCESS;

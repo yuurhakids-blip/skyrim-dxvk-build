@@ -35,3 +35,9 @@ tetapi di `__ANDROID__` dua entri (`khrExternalMemoryWin32`,
 - Crash: `std::bad_alloc` (SIGABRT) di `DxvkStateCache::readCacheFile+0x114` -> `operator new`.
 - Penyebab: `std::string(getCacheFileName().begin(), getCacheFileName().end())` memakai iterator dari dua temporary `std::string` berbeda. Nama `app_process64.dxvk-cache` (24 char) melebihi SSO libc++ (22), jadi dialokasikan di heap; selisih pointer dua alokasi berbeda menjadi ukuran raksasa -> bad_alloc.
 - Fix: simpan `std::string cacheFileName = getCacheFileName();` sekali di constructor (new file), `readCacheFile`, dan `writerFunc`.
+
+## Fix 4 (diterapkan setelah log 24 Dec 12:12)
+- Fix 3 berhasil: state cache file dibuat, `DxvkDevice` dan `D3D9DeviceEx` dibuat.
+- Crash `bad_alloc` hilang. Kegagalan baru: `err: Failed to create swap chain`, CreateDevice mengembalikan D3DERR_NOTAVAILABLE (0x8876086a), Skyrim menampilkan "Failed to initialize renderer".
+- Root cause: `dxvk::vk::Presenter::createSurface()` di `src/vulkan/vulkan_presenter.cpp` pada `#ifdef __ANDROID__` hanya `VkResult status = VK_SUCCESS;` (no-op) dan tidak pernah memanggil `wsi::createSurface()`. Akibatnya `m_surface` tetap `VK_NULL_HANDLE`, lalu `recreateSwapChain()` gagal di query surface capabilities/formats/present modes.
+- Fix: panggil `wsi::createSurface(m_window, m_vki, &m_surface)` (SDL2 WSI -> vkCreateAndroidSurfaceKHR via ANativeWindow SDL) dan cek `vkGetPhysicalDeviceSurfaceSupportKHR`; tambahkan log VkResult di tiap tahap swapchain creation untuk diagnosis berikutnya.
