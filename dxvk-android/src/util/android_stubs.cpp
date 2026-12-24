@@ -15,6 +15,13 @@ extern "C" BOOL SetProcessDPIAware() {
 // On desktop these are defined in dxvk_openvr.cpp / dxvk_openxr.cpp.
 // On Android we provide empty stubs so the linker can resolve them.
 namespace dxvk {
+  // Static instances
   VrInstance VrInstance::s_instance;
   DxvkXrProvider DxvkXrProvider::s_instance;
+
+  // Constructor/Destructor stubs
+  VrInstance::VrInstance() {}
+  VrInstance::~VrInstance() {}
+  DxvkXrProvider::DxvkXrProvider() {}
+  DxvkXrProvider::~DxvkXrProvider() {}
 }
