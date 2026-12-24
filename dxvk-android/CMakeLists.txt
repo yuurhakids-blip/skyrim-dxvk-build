@@ -114,6 +114,7 @@ add_library(dxvk_d3d9 SHARED
     src/util/util_monitor.cpp
     src/util/util_shared_res.cpp
     src/util/util_string.cpp
+    src/util/android_stubs.cpp
     src/util/sha1/sha1.c
     src/util/sha1/sha1_util.cpp
     src/util/sync/sync_recursive.cpp
