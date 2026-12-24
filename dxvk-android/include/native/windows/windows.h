@@ -156,13 +156,56 @@ typedef const RECT* LPCRECT;
 // Monitor callback type
 typedef BOOL (*MONITORENUMPROC)(HMONITOR, HDC, LPRECT, LPARAM);
 
-// Monitor enumeration - stubs
-inline BOOL EnumDisplaySettingsW(LPCWSTR lpszDevice, DWORD iModeNum, DEVMODEW* lpDevMode) { return FALSE; }
+// DM fields
+#define DM_PELSWIDTH   0x00080000
+#define DM_PELSHEIGHT  0x00100000
+#define DM_BITSPERPEL  0x00040000
+#define DM_DISPLAYFREQUENCY 0x00400000
+
+// Monitor enumeration
 inline BOOL EnumDisplayMonitors(HDC hdc, LPCRECT lprcClip, MONITORENUMPROC lpfnEnum, LPARAM dwData) { return TRUE; }
 
 // Display device state flags
 #define DISPLAY_DEVICE_ATTACHED_TO_DESKTOP 0x00000001
+#define DISPLAY_DEVICE_PRIMARY_DEVICE      0x00000004
 #define DISPLAY_DEVICE_MIRRORING_DRIVER    0x00000008
+
+// Display device type
+typedef struct tagDISPLAY_DEVICEA {
+  DWORD cb;
+  char  DeviceName[32];
+  char  DeviceString[128];
+  DWORD StateFlags;
+  char  DeviceID[128];
+  char  DeviceKey[128];
+} DISPLAY_DEVICEA, *PDISPLAY_DEVICEA, *LPDISPLAY_DEVICEA;
+
+// Android has no Windows display stack. Present a single synthetic display so
+// D3D9Adapter display/monitor queries succeed instead of returning errors.
+inline BOOL EnumDisplaySettingsW(LPCWSTR lpszDevice, DWORD iModeNum, DEVMODEW* lpDevMode) {
+  if (!lpDevMode || (iModeNum != 0 && iModeNum != ENUM_CURRENT_SETTINGS))
+    return FALSE;
+  lpDevMode->dmSize             = sizeof(DEVMODEW);
+  lpDevMode->dmFields           = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_BITSPERPEL;
+  lpDevMode->dmPelsWidth        = 1920;
+  lpDevMode->dmPelsHeight       = 1080;
+  lpDevMode->dmDisplayFrequency = 60;
+  lpDevMode->dmBitsPerPel       = 32;
+  return TRUE;
+}
+
+inline BOOL EnumDisplayDevicesA(LPCSTR lpDevice, DWORD iDevNum, PDISPLAY_DEVICEA lpDisplayDevice, DWORD dwFlags) {
+  if (lpDevice || iDevNum != 0 || !lpDisplayDevice || lpDisplayDevice->cb < sizeof(DISPLAY_DEVICEA))
+    return FALSE;
+  const char* name = "\\\\.\\DISPLAY1";
+  const char* desc = "Android Display";
+  for (size_t i = 0; i < sizeof(lpDisplayDevice->DeviceName); i++)
+    lpDisplayDevice->DeviceName[i] = name[i] ? name[i] : '\0';
+  for (size_t i = 0; i < sizeof(lpDisplayDevice->DeviceString); i++)
+    lpDisplayDevice->DeviceString[i] = desc[i] ? desc[i] : '\0';
+  lpDisplayDevice->StateFlags = DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE;
+  return TRUE;
+}
 
 // GDI device context - stubs
 inline void* CreateCompatibleDC(void* hdc) { return nullptr; }
@@ -203,12 +246,6 @@ typedef LRESULT (CALLBACK *WNDPROC)(HWND, UINT, WPARAM, LPARAM);
 #define WS_EX_TOPMOST 0x00000008
 #define WS_EX_OVERLAPPEDWINDOW 0x00000000
 
-// DM fields
-#define DM_PELSWIDTH   0x00080000
-#define DM_PELSHEIGHT  0x00100000
-#define DM_BITSPERPEL  0x00040000
-#define DM_DISPLAYFREQUENCY 0x00400000
-
 inline BOOL SetWindowPos(HWND hWnd, HWND hWndInsertAfter, int X, int Y, int cx, int cy, UINT uFlags) { return TRUE; }
 inline BOOL IsIconic(HWND hWnd) { return FALSE; }
 inline BOOL PostMessageW(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) { return TRUE; }
@@ -239,15 +276,3 @@ inline HICON CreateIconIndirect(void* piconinfo) { return nullptr; }
 
 // CloseHandle stub
 inline BOOL CloseHandle(void* hObject) { return TRUE; }
-
-// Display device - stubs
-typedef struct tagDISPLAY_DEVICEA {
-  DWORD cb;
-  char  DeviceName[32];
-  char  DeviceString[128];
-  DWORD StateFlags;
-  char  DeviceID[128];
-  char  DeviceKey[128];
-} DISPLAY_DEVICEA, *PDISPLAY_DEVICEA, *LPDISPLAY_DEVICEA;
-
-inline BOOL EnumDisplayDevicesA(LPCSTR lpDevice, DWORD iDevNum, PDISPLAY_DEVICEA lpDisplayDevice, DWORD dwFlags) { return FALSE; }

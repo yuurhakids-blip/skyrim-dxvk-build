@@ -4,15 +4,36 @@
 #include "./log/log.h"
 
 namespace dxvk {
+
+#ifdef __ANDROID__
+  // Android has no Windows display stack; expose one synthetic 1920x1080@60
+  // display so D3D9 adapter/swapchain display mode queries succeed.
+  static void fillAndroidDevMode(DEVMODEW* pMode) {
+    *pMode = DEVMODEW();
+    pMode->dmSize             = sizeof(DEVMODEW);
+    pMode->dmFields           = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_BITSPERPEL;
+    pMode->dmPelsWidth        = 1920;
+    pMode->dmPelsHeight       = 1080;
+    pMode->dmDisplayFrequency = 60;
+    pMode->dmBitsPerPel       = 32;
+  }
+#endif
   
   HMONITOR GetDefaultMonitor() {
+#ifdef __ANDROID__
+    return reinterpret_cast<HMONITOR>(static_cast<intptr_t>(1));
+#else
     return ::MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+#endif
   }
 
 
   BOOL SetMonitorDisplayMode(
           HMONITOR                hMonitor,
           DEVMODEW*               pMode) {
+#ifdef __ANDROID__
+    return TRUE;
+#else
     ::MONITORINFOEXW monInfo;
     monInfo.cbSize = sizeof(monInfo);
 
@@ -51,6 +72,7 @@ namespace dxvk {
     }
 
     return status == DISP_CHANGE_SUCCESSFUL;
+#endif
   }
 
 
@@ -58,6 +80,14 @@ namespace dxvk {
           HMONITOR                hMonitor,
           DWORD                   modeNum,
           DEVMODEW*               pMode) {
+#ifdef __ANDROID__
+    if (!pMode)
+      return FALSE;
+    if (modeNum != 0 && modeNum != ENUM_CURRENT_SETTINGS && modeNum != DWORD(-2))
+      return FALSE;
+    fillAndroidDevMode(pMode);
+    return TRUE;
+#else
     ::MONITORINFOEXW monInfo;
     monInfo.cbSize = sizeof(monInfo);
 
@@ -67,6 +97,7 @@ namespace dxvk {
     }
 
     return ::EnumDisplaySettingsW(monInfo.szDevice, modeNum, pMode);
+#endif
   }
 
 
@@ -127,6 +158,11 @@ namespace dxvk {
           HMONITOR                hMonitor,
           UINT*                   pWidth,
           UINT*                   pHeight) {
+#ifdef __ANDROID__
+    if (pWidth)  *pWidth  = 1920;
+    if (pHeight) *pHeight = 1080;
+    return;
+#else
     ::MONITORINFOEXW monInfo;
     monInfo.cbSize = sizeof(monInfo);
 
@@ -142,12 +178,18 @@ namespace dxvk {
     
     if (pHeight)
       *pHeight = rect.bottom - rect.top;
+#endif
   }
 
 
   void GetMonitorRect(
           HMONITOR                hMonitor,
           RECT*                   pRect) {
+#ifdef __ANDROID__
+    if (pRect)
+      *pRect = { 0, 0, 1920, 1080 };
+    return;
+#else
     ::MONITORINFOEXW monInfo;
     monInfo.cbSize = sizeof(monInfo);
 
@@ -157,6 +199,7 @@ namespace dxvk {
     }
 
     *pRect = monInfo.mi.rcMonitor;
+#endif
   }
 
 }

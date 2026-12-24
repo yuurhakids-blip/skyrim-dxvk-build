@@ -1,52 +1,31 @@
 # DXVK 1.10.3 Android Fix Plan
 
-## Crash Summary
-- **Symptom:** Game crashes with `MessageBoxA: [Skyrim] Failed to initialize renderer. Bad Adapter Number or Adapter not found.`
-- **DXVK Version:** v1.10.3 (loaded OK per `app_process64_d3d9.log`)
-- **Exit Code:** `ExitProcess(0)` — clean exit, not SIGSEGV/SIGABRT
-- **Driver:** `AlexSanz_TurnipZ-0_5_0` (Vulkan)
-- **Root Cause Hypothesis:** DXVK 1.10.3 cannot enumerate Vulkan physical device (Adreno 640) properly after `Direct3DCreate9` succeeds. Vulkan instance creation or adapter enumeration fails.
+## Status Perangkat Setelah Fix 1 (log 24 Dec 11:22)
+- DXVK v1.10.3 termuat (`app_process64_d3d9.log`).
+- Vulkan instance BERHASIL dibuat; enabled instance extensions:
+  `VK_KHR_android_surface`, `VK_KHR_get_surface_capabilities2`, `VK_KHR_surface`.
+- Turnip ICD BERHASIL terdaftar lewat libadrenotools (driver `imp_turnip_v24_3_0_R9v2`).
+- Adapter terdeteksi: `Turnip Adreno (TM) 640`, Driver 24.2.99, Vulkan 1.3.296.
+- SDL2 WSI provider aktif.
+- `Bad Adapter Number` sudah hilang; Fix 1 bekerja.
+- Crash baru: `CRASH: signal 11 code 1 at address 0x8` di
+  `DxvkNameSet::enableExtensions+0x6c` dipanggil dari
+  `DxvkAdapter::createDevice+0x394` -> `D3D9InterfaceEx::CreateDeviceEx`.
 
-## Evidence from Logs
-- `app_process64_d3d9.log`: `DXVK: v1.10.3` — DXVK library loads OK
-- `gfx_driver.log`: Multiple drivers show `DXVK Direct3DCreate9 OK` — D3D9 device creation succeeds
-- `log.txt`: `Bad Adapter Number or Adapter not found` — Vulkan adapter enumeration fails after D3D9 create
-- Guest stack shows crash in render pipeline: TESV.exe → KronosSuite → HyperionSuite → KHAOS → Themis_OAR → TESV.exe
+## Root Cause Crash Saat Ini
+`std::array<DxvkExt*, 32> devExtensionList` di `dxvk_adapter.cpp` berisi 32 slot,
+tetapi di `__ANDROID__` dua entri (`khrExternalMemoryWin32`,
+`khrExternalSemaphoreWin32`) di-`#ifndef` sehingga 2 slot terakhir `nullptr`.
+`enableExtensions()` men-dereference `ext->mode()` pada nullptr -> SIGSEGV di 0x8.
 
-## Fix Tasks
+## Fix 2 (diterapkan)
+1. `dxvk_adapter.cpp`: ganti `std::array<DxvkExt*, 32>` menjadi `std::vector<DxvkExt*>` agar ukuran selalu cocok dengan isi.
+2. `d3d9_interface.cpp`: hapus blok `else` yang menduplikasi semua adapter saat display enumeration berhasil.
+3. `windows.h` + `util_monitor.cpp`: fallback display Android sintetis 1920x1080@60 supaya `GetAdapterIdentifier`, `GetAdapterDisplayModeEx`, dan display mode swapchain tidak gagal (`Failed to query display info/monitor info`).
 
-### Fix 1: Investigate dxvk_instance.cpp — Vulkan Instance Creation
-- **Issue:** DXVK 1.10.3 may create Vulkan instance without proper Android/Adreno extensions
-- **Acceptance:** Vulkan instance enumerates Adreno 640 physical device successfully
-- **Files:** `src/dxvk/dxvk_instance.cpp`, `src/dxvk/dxvk_adapter.cpp`
-
-### Fix 2: Investigate dxvk_adapter.cpp — Physical Device Enumeration
-- **Issue:** `Bad Adapter Number` suggests adapter index mapping is wrong
-- **Acceptance:** `vkEnumeratePhysicalDevices` returns Adreno 640, adapter index maps correctly
-- **Files:** `src/dxvk/dxvk_adapter.cpp`
-
-### Fix 3: Investigate dxvk_device.cpp — Device Creation
-- **Issue:** Vulkan device creation may fail silently, causing adapter number mismatch
-- **Acceptance:** Vulkan device created successfully on Adreno 640
-- **Files:** `src/dxvk/dxvk_device.cpp`
-
-### Fix 4: Investigate WSI/SDL2 — Window Surface Creation
-- **Issue:** SDL2 WSI may not create proper Android surface for Vulkan
-- **Acceptance:** `VK_KHR_android_surface` surface created successfully
-- **Files:** `src/wsi/sdl2/wsi_window_sdl2.cpp`, `src/wsi/sdl2/wsi_native_surface.cpp`
-
-### Fix 5: Verify dxvk_set_vulkan_handle / dxvk_set_window_override
-- **Issue:** Vulkan handle from libadrenotools may not be passed correctly to DXVK
-- **Acceptance:** `dxvk_set_vulkan_handle()` and `dxvk_set_window_override()` called correctly in scanner.c
-- **Files:** `src/dxvk/dxvk_instance.cpp` (how handle is used), scanner.c (how handle is passed)
-
-## Build & Test Cycle
-1. Patch source
-2. Commit & push to branch `1.10.3`
-3. Trigger GitHub Actions workflow `1.10.3.yml`
-4. Download artifact `libdxvk_d3d9-android-aarch64-1.10.3`
-5. Replace `build/output/libdxvk_d3d9.so` and `build/app604/lib/arm64-v8a/libdxvk_d3d9.so`
-6. Rebuild APK via `scripts/build-apk.sh`
-7. Install on device, test Vulkan
-
-## Max Fix Cycles: 5
+## Langkah Verifikasi
+- Commit & push branch `1.10.3`.
+- Trigger Actions workflow `1.10.3.yml`.
+- Download artefak `libdxvk_d3d9-android-aarch64-1.10.3`.
+- Salin ke `build/output/` dan `build/app604/lib/arm64-v8a/`, rebuild APK.
+- Uji di perangkat, cek `log.txt` untuk error setelah device creation / swapchain / present.

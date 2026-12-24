@@ -267,7 +267,7 @@ namespace dxvk {
           DxvkDeviceFeatures  enabledFeatures) {
     DxvkDeviceExtensions devExtensions;
 
-    std::array<DxvkExt*, 32> devExtensionList = {{
+    std::vector<DxvkExt*> devExtensionList = {
       &devExtensions.amdMemoryOverallocationBehaviour,
       &devExtensions.amdShaderFragmentMask,
       &devExtensions.ext4444Formats,
@@ -302,7 +302,7 @@ namespace dxvk {
       &devExtensions.khrTimelineSemaphore,
       &devExtensions.nvxBinaryImport,
       &devExtensions.nvxImageViewHandle,
-    }};
+    };
 
     // Only enable Cuda interop extensions in 64-bit builds in
     // order to avoid potential driver or address space issues.
@@ -323,7 +323,7 @@ namespace dxvk {
     DxvkNameSet extensionsEnabled;
 
     if (!m_deviceExtensions.enableExtensions(
-          devExtensionList.size(),
+          uint32_t(devExtensionList.size()),
           devExtensionList.data(),
           extensionsEnabled))
       throw DxvkError("DxvkAdapter: Failed to create device");

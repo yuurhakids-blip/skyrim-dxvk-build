@@ -54,14 +54,6 @@ namespace dxvk {
       for (uint32_t i = 0; i < adapterCount; i++)
         m_adapters.emplace_back(this, m_instance->enumAdapters(i), i, 0);
     }
-    else
-    {
-      const uint32_t adapterCount = m_instance->adapterCount();
-      m_adapters.reserve(adapterCount);
-
-      for (uint32_t i = 0; i < adapterCount; i++)
-        m_adapters.emplace_back(this, m_instance->enumAdapters(i), i, 0);
-    }
 
     if (m_d3d9Options.dpiAware) {
       Logger::info("Process set as DPI aware");
