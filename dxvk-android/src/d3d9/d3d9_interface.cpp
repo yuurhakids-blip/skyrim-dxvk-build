@@ -43,6 +43,17 @@ namespace dxvk {
           m_adapters.emplace_back(this, adapter, adapterOrdinal++, i - 1);
       }
     }
+    
+    // Fallback for platforms like Android where EnumDisplayDevices may not
+    // return any attached desktop displays. If no adapters were added through
+    // display enumeration, fall back to using all Vulkan physical devices
+    // reported by the DXVK instance.
+    if (m_adapters.empty() && m_instance->adapterCount() > 0) {
+      const uint32_t adapterCount = m_instance->adapterCount();
+      m_adapters.reserve(adapterCount);
+      for (uint32_t i = 0; i < adapterCount; i++)
+        m_adapters.emplace_back(this, m_instance->enumAdapters(i), i, 0);
+    }
     else
     {
       const uint32_t adapterCount = m_instance->adapterCount();
