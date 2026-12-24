@@ -419,6 +419,18 @@ namespace dxvk::vk {
     const VkPresentModeKHR*         pSupported,
           uint32_t                  numDesired,
     const VkPresentModeKHR*         pDesired) {
+    // Always prefer FIFO_KHR for tear-free, consistent present behavior.
+    // Never select MAILBOX_KHR as it causes frame mixing and UI glitches
+    // when switching between present modes mid-runtime.
+    for (uint32_t j = 0; j < numSupported; j++) {
+      if (pSupported[j] == VK_PRESENT_MODE_FIFO_KHR)
+        return VK_PRESENT_MODE_FIFO_KHR;
+    }
+    for (uint32_t j = 0; j < numSupported; j++) {
+      if (pSupported[j] == VK_PRESENT_MODE_FIFO_RELAXED_KHR)
+        return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+    }
+
     // Just pick the first desired and supported mode
     for (uint32_t i = 0; i < numDesired; i++) {
       for (uint32_t j = 0; j < numSupported; j++) {
@@ -435,9 +447,15 @@ namespace dxvk::vk {
   VkExtent2D Presenter::pickImageExtent(
     const VkSurfaceCapabilitiesKHR& caps,
           VkExtent2D                desired) {
-    if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max())
-      return caps.currentExtent;
-    
+    // If the application didn't request a specific size, use the surface
+    // current extent. Otherwise, clamp the requested size to the surface
+    // limits so D3D9 resolution (e.g. 960x540) is respected instead of
+    // being stretched to the surface size (e.g. 1200x540).
+    if (desired.width == 0 || desired.height == 0) {
+      if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max())
+        return caps.currentExtent;
+    }
+
     VkExtent2D actual;
     actual.width  = clamp(desired.width,  caps.minImageExtent.width,  caps.maxImageExtent.width);
     actual.height = clamp(desired.height, caps.minImageExtent.height, caps.maxImageExtent.height);
