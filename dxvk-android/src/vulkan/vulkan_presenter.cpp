@@ -447,15 +447,9 @@ namespace dxvk::vk {
   VkExtent2D Presenter::pickImageExtent(
     const VkSurfaceCapabilitiesKHR& caps,
           VkExtent2D                desired) {
-    // If the application didn't request a specific size, use the surface
-    // current extent. Otherwise, clamp the requested size to the surface
-    // limits so D3D9 resolution (e.g. 960x540) is respected instead of
-    // being stretched to the surface size (e.g. 1200x540).
-    if (desired.width == 0 || desired.height == 0) {
-      if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max())
-        return caps.currentExtent;
-    }
-
+    if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max())
+      return caps.currentExtent;
+    
     VkExtent2D actual;
     actual.width  = clamp(desired.width,  caps.minImageExtent.width,  caps.maxImageExtent.width);
     actual.height = clamp(desired.height, caps.minImageExtent.height, caps.maxImageExtent.height);
