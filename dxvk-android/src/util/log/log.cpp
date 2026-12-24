@@ -9,8 +9,12 @@ namespace dxvk {
     if (m_minLevel != LogLevel::None) {
       auto path = getFileName(file_name);
 
-      if (!path.empty())
-        m_fileStream = std::ofstream(path);
+      if (!path.empty()) {
+        // Truncate log at the start of each game session so it never
+        // grows unboundedly across reboots.
+        m_fileStream = std::ofstream(path, std::ios::trunc | std::ios::out);
+        m_fileStream << "=== DXVK session start ===" << std::endl;
+      }
     }
   }
   

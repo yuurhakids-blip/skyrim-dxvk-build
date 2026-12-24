@@ -189,7 +189,7 @@ namespace dxvk::vk {
     if (m_device.features.fullScreenExclusive)
       swapInfo.pNext = &fullScreenInfo;
 
-    Logger::info(str::format(
+    Logger::debug(str::format(
       "Presenter: Actual swap chain properties:"
       "\n  Format:       ", m_info.format.format,
       "\n  Present mode: ", m_info.presentMode,
