@@ -1,11 +1,7 @@
 #pragma once
 
-#if defined(__x86_64__) || defined(__i386__) || defined(_M_IX86) || defined(_M_X64)
-#define DXVK_ARCH_X86 1
-#endif
-
 #ifndef _MSC_VER
-#if defined(DXVK_ARCH_X86)
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 #if defined(__WINE__) && defined(__clang__)
 #pragma push_macro("_WIN32")
 #undef _WIN32
@@ -61,7 +57,7 @@ namespace dxvk::bit {
     return _tzcnt_u32(n);
     #elif defined(__BMI__)
     return __tzcnt_u32(n);
-    #elif defined(DXVK_ARCH_X86) && (defined(__GNUC__) || defined(__clang__))
+    #elif defined(__GNUC__) || defined(__clang__)
     uint32_t res;
     uint32_t tmp;
     asm (
@@ -150,7 +146,7 @@ namespace dxvk::bit {
   template<typename T>
   bool bcmpeq(const T* a, const T* b) {
     static_assert(alignof(T) >= 16);
-    #if defined(DXVK_ARCH_X86) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
+    #if (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && (defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86))
     auto ai = reinterpret_cast<const __m128i*>(a);
     auto bi = reinterpret_cast<const __m128i*>(b);
 
@@ -303,9 +299,13 @@ namespace dxvk::bit {
 
   public:
 
-    class iterator: public std::iterator<std::input_iterator_tag,
-      uint32_t, uint32_t, const uint32_t*, uint32_t> {
+    class iterator {
     public:
+      using iterator_category = std::input_iterator_tag;
+      using value_type = uint32_t;
+      using difference_type = uint32_t;
+      using pointer = const uint32_t*;
+      using reference = uint32_t;
 
       explicit iterator(uint32_t flags)
         : m_mask(flags) { }

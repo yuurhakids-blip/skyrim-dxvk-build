@@ -1,7 +1,6 @@
 #include "vulkan_presenter.h"
 
 #include "../dxvk/dxvk_format.h"
-#include "../wsi/wsi_presenter.h"
 
 namespace dxvk::vk {
 
@@ -12,15 +11,19 @@ namespace dxvk::vk {
           PresenterDevice device,
     const PresenterDesc&  desc)
   : m_vki(vki), m_vkd(vkd), m_device(device), m_window(window) {
-#ifndef DXVK_NATIVE
     // As of Wine 5.9, winevulkan provides this extension, but does
     // not filter the pNext chain for VkSwapchainCreateInfoKHR properly
     // before passing it to the Linux sude, which breaks RenderDoc.
-    if (m_device.features.fullScreenExclusive && ::GetModuleHandle("winevulkan.dll")) {
-      Logger::warn("winevulkan detected, disabling exclusive fullscreen support");
-      m_device.features.fullScreenExclusive = false;
-    }
+    if (m_device.features.fullScreenExclusive) {
+#ifndef __ANDROID__
+      if (::GetModuleHandle("winevulkan.dll")) {
 #endif
+        Logger::warn("winevulkan detected, disabling exclusive fullscreen support");
+        m_device.features.fullScreenExclusive = false;
+#ifndef __ANDROID__
+      }
+#endif
+    }
 
     if (createSurface() != VK_SUCCESS)
       throw DxvkError("Failed to create surface");
@@ -448,7 +451,19 @@ namespace dxvk::vk {
 
 
   VkResult Presenter::createSurface() {
-    VkResult status = wsi::createSurface(m_window, m_vki, &m_surface);
+#ifndef __ANDROID__
+    HINSTANCE instance = reinterpret_cast<HINSTANCE>(
+      GetWindowLongPtr(m_window, GWLP_HINSTANCE));
+    
+    VkWin32SurfaceCreateInfoKHR info;
+    info.sType      = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+    info.pNext      = nullptr;
+    info.flags      = 0;
+    info.hinstance  = instance;
+    info.hwnd       = m_window;
+    
+    VkResult status = m_vki->vkCreateWin32SurfaceKHR(
+      m_vki->instance(), &info, nullptr, &m_surface);
     
     if (status != VK_SUCCESS)
       return status;
@@ -463,6 +478,10 @@ namespace dxvk::vk {
       m_vki->vkDestroySurfaceKHR(m_vki->instance(), m_surface, nullptr);
       return VK_ERROR_OUT_OF_HOST_MEMORY; // just abuse this
     }
+#else
+    // Android surface creation is handled by SDL2 WSI layer
+    VkResult status = VK_SUCCESS;
+#endif
 
     return VK_SUCCESS;
   }

@@ -21,11 +21,11 @@ namespace dxvk::sync {
   void spin(uint32_t spinCount, const Fn& fn) {
     while (unlikely(!fn())) {
       for (uint32_t i = 1; i < spinCount; i++) {
-#if defined(DXVK_ARCH_X86)
+        #if defined(__x86_64__) || defined(__i386__)
         _mm_pause();
-#elif defined(__aarch64__) || defined(__arm__)
-        __asm__ volatile("yield");
-#endif
+        #elif defined(__aarch64__)
+        __asm__ volatile ("yield" ::: "memory");
+        #endif
         if (fn())
           return;
       }

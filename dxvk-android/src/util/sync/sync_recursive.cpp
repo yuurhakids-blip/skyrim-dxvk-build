@@ -1,6 +1,5 @@
 #include "sync_recursive.h"
 #include "sync_spinlock.h"
-#include "../thread.h"
 
 namespace dxvk::sync {
 

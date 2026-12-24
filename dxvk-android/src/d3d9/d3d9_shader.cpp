@@ -1,45 +1,10 @@
 #include "d3d9_shader.h"
 
+#include "d3d9_caps.h"
 #include "d3d9_device.h"
 #include "d3d9_util.h"
 
 namespace dxvk {
-
-#ifndef DXVK_NATIVE
-  typedef HRESULT (STDMETHODCALLTYPE *D3DXDisassembleShader) (
-    const void*      pShader, 
-          BOOL       EnableColorCode, 
-          char*      pComments, 
-          ID3DBlob** ppDisassembly); // ppDisassembly is actually a D3DXBUFFER, but it has the exact same vtable as a ID3DBlob at the start.
-
-  D3DXDisassembleShader g_pfnDisassembleShader = nullptr;
-
-  HRESULT DisassembleShader(
-    const void*      pShader, 
-          BOOL       EnableColorCode, 
-          char*      pComments, 
-          ID3DBlob** ppDisassembly) {
-    if (g_pfnDisassembleShader == nullptr) {
-      HMODULE d3d9x = LoadLibraryA("d3dx9.dll");
-
-      if (d3d9x == nullptr)
-        d3d9x = LoadLibraryA("d3dx9_43.dll");
-
-      g_pfnDisassembleShader = 
-        reinterpret_cast<D3DXDisassembleShader>(GetProcAddress(d3d9x, "D3DXDisassembleShader"));
-    }
-
-    if (g_pfnDisassembleShader == nullptr)
-      return D3DERR_INVALIDCALL;
-
-    return g_pfnDisassembleShader(
-      pShader,
-      EnableColorCode,
-      pComments,
-      ppDisassembly);
-  }
-#endif
-
 
   D3D9CommonShader::D3D9CommonShader() {}
 
@@ -58,15 +23,15 @@ namespace dxvk {
     const std::string name = Key.toString();
     Logger::debug(str::format("Compiling shader ", name));
     
-    const std::string dumpPath = env::getEnvVar("DXVK_SHADER_DUMP_PATH");
-#ifndef DXVK_NATIVE
     // If requested by the user, dump both the raw DXBC
     // shader and the compiled SPIR-V module to a file.
+    const std::string dumpPath = env::getEnvVar("DXVK_SHADER_DUMP_PATH");
+    
     if (dumpPath.size() != 0) {
       DxsoReader reader(
         reinterpret_cast<const char*>(pShaderBytecode));
 
-      reader.store(std::ofstream(str::tows(str::format(dumpPath, "/", name, ".dxso").c_str()).c_str(),
+      reader.store(std::ofstream(str::format(dumpPath, "/", name, ".dxso"),
         std::ios_base::binary | std::ios_base::trunc), bytecodeLength);
 
       char comment[2048];
@@ -78,13 +43,12 @@ namespace dxvk {
         &blob);
       
       if (SUCCEEDED(hr)) {
-        std::ofstream disassembledOut(str::tows(str::format(dumpPath, "/", name, ".dxso.dis").c_str()).c_str(), std::ios_base::binary | std::ios_base::trunc);
+        std::ofstream disassembledOut(str::format(dumpPath, "/", name, ".dxso.dis"), std::ios_base::binary | std::ios_base::trunc);
         disassembledOut.write(
           reinterpret_cast<const char*>(blob->GetBufferPointer()),
           blob->GetBufferSize());
       }
     }
-#endif
     
     // Decide whether we need to create a pass-through
     // geometry shader for vertex shader stream output
@@ -100,13 +64,14 @@ namespace dxvk {
     // do an or per-draw in the device.
     // We shift by 17 because 16 ps samplers + 1 dmap (tess)
     if (ShaderStage == VK_SHADER_STAGE_VERTEX_BIT)
-      m_usedSamplers <<= 17;
+      m_usedSamplers <<= caps::MaxTexturesPS + 1;
 
     m_usedRTs      = pModule->usedRTs();
 
     m_info      = pModule->info();
     m_meta      = pModule->meta();
     m_constants = pModule->constants();
+    m_maxDefinedConst = pModule->maxDefinedConstant();
 
     m_shaders[0]->setShaderKey(Key);
 
@@ -114,17 +79,11 @@ namespace dxvk {
       // Lets lie about the shader key type for the state cache.
       m_shaders[1]->setShaderKey({ VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, Key.sha1() });
     }
-
+    
     if (dumpPath.size() != 0) {
-#ifdef _WIN32
       std::ofstream dumpStream(
-        str::tows(str::format(dumpPath, "/", name, ".spv").c_str()).c_str(),
+        str::format(dumpPath, "/", name, ".spv"),
         std::ios_base::binary | std::ios_base::trunc);
-#else
-      std::ofstream dumpStream(
-        str::format(dumpPath, "/", name, ".spv").c_str(),
-        std::ios_base::binary | std::ios_base::trunc);
-#endif
       
       m_shaders[0]->dump(dumpStream);
     }

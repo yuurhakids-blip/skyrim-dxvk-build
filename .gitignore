@@ -1,0 +1,49 @@
+# Build artifacts
+build*/
+build-android/
+cmake-build*/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+install_manifest.txt
+Makefile
+cmake_install.cmake
+install_manifest.txt
+
+# Object files and libraries
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+
+# Android NDK
+android-ndk-*/
+android-ndk.zip
+
+# DXVK artifacts
+artifacts/
+libdxvk_d3d9.so
+dxvk_d3d9.so
+
+# Tarballs
+*.tar.gz
+*.tar.bz2
+*.zip
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Generated
+generated/

@@ -5,13 +5,9 @@
 #include "d3d9_caps.h"
 #include "d3d9_util.h"
 
-#include "../wsi/wsi_mode.h"
-#include "../wsi/wsi_monitor.h"
-
 #include "../util/util_bit.h"
 #include "../util/util_luid.h"
 #include "../util/util_ratio.h"
-#include "../util/util_string.h"
 
 #include <cfloat>
 
@@ -49,8 +45,7 @@ namespace dxvk {
 
   template <size_t N>
   static void copyToStringArray(char (&dst)[N], const char* src) {
-    std::strncpy(dst, src, N);
-    dst[N - 1] = '\0';
+    dxvk::str::strlcpy(dst, src, N);
   }
 
 
@@ -64,8 +59,6 @@ namespace dxvk {
     
     const auto& props = m_adapter->deviceProperties();
 
-    // TODO: Consolidate this!
-#ifndef DXVK_NATIVE
     DISPLAY_DEVICEA device = { };
     device.cb = sizeof(device);
 
@@ -73,19 +66,6 @@ namespace dxvk {
       Logger::err("D3D9Adapter::GetAdapterIdentifier: Failed to query display info");
       return D3DERR_INVALIDCALL;
     }
-
-    const char* displayName = device.DeviceName;
-#else
-    WCHAR wideDisplayName[32] = { };
-    if (!wsi::getDisplayName(GetDefaultMonitor(), wideDisplayName)) {
-      Logger::err("D3D9Adapter::GetAdapterIdentifier: Failed to query monitor info");
-      return D3DERR_INVALIDCALL;
-    }
-
-    std::string displayNameStr = str::fromws(wideDisplayName);
-    const char* displayName = displayNameStr.c_str();
-#endif
-
 
     GUID guid          = bit::cast<GUID>(m_adapter->devicePropertiesExt().coreDeviceId.deviceUUID);
 
@@ -95,8 +75,8 @@ namespace dxvk {
     const char* driver = GetDriverDLL(DxvkGpuVendor(vendorId));
 
     copyToStringArray(pIdentifier->Description, desc);
-    copyToStringArray(pIdentifier->DeviceName,  displayName); // The GDI device name. Not the actual device name.
-    copyToStringArray(pIdentifier->Driver,      driver);      // This is the driver's dll.
+    copyToStringArray(pIdentifier->DeviceName,  device.DeviceName); // The GDI device name. Not the actual device name.
+    copyToStringArray(pIdentifier->Driver,      driver);            // This is the driver's dll.
 
     pIdentifier->DeviceIdentifier       = guid;
     pIdentifier->DeviceId               = deviceId;
@@ -256,7 +236,8 @@ namespace dxvk {
           D3DDEVTYPE DeviceType,
           D3D9Format SourceFormat,
           D3D9Format TargetFormat) {
-    bool sourceSupported = IsSupportedBackBufferFormat(D3D9Format::Unknown, SourceFormat, TRUE);
+    bool sourceSupported = SourceFormat != D3D9Format::Unknown
+                        && IsSupportedBackBufferFormat(SourceFormat);
     bool targetSupported = TargetFormat == D3D9Format::X1R5G5B5
                         || TargetFormat == D3D9Format::A1R5G5B5
                         || TargetFormat == D3D9Format::R5G6B5
@@ -700,20 +681,20 @@ namespace dxvk {
     if (pRotation != nullptr)
       *pRotation = D3DDISPLAYROTATION_IDENTITY;
 
-    wsi::WsiMode mode = { };
+    DEVMODEW devMode = DEVMODEW();
+    devMode.dmSize = sizeof(devMode);
 
-    if (!wsi::getCurrentDisplayMode(GetDefaultMonitor(), &mode)) {
+    if (!GetMonitorDisplayMode(GetDefaultMonitor(), ENUM_CURRENT_SETTINGS, &devMode)) {
       Logger::err("D3D9Adapter::GetAdapterDisplayModeEx: Failed to enum display settings");
       return D3DERR_INVALIDCALL;
     }
 
     pMode->Size             = sizeof(D3DDISPLAYMODEEX);
-    pMode->Width            = mode.width;
-    pMode->Height           = mode.height;
-    pMode->RefreshRate      = mode.refreshRate.numerator / mode.refreshRate.denominator;
+    pMode->Width            = devMode.dmPelsWidth;
+    pMode->Height           = devMode.dmPelsHeight;
+    pMode->RefreshRate      = devMode.dmDisplayFrequency;
     pMode->Format           = D3DFMT_X8R8G8B8;
     pMode->ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
-
     return D3D_OK;
   }
 
@@ -788,29 +769,30 @@ namespace dxvk {
 
     // Walk over all modes that the display supports and
     // return those that match the requested format etc.
-    wsi::WsiMode devMode = { };
+    DEVMODEW devMode = { };
+    devMode.dmSize = sizeof(DEVMODEW);
 
     uint32_t modeIndex = 0;
 
     const auto forcedRatio = Ratio<DWORD>(options.forceAspectRatio);
 
-    while (wsi::getDisplayMode(GetDefaultMonitor(), modeIndex++, &devMode)) {
+    while (GetMonitorDisplayMode(GetDefaultMonitor(), modeIndex++, &devMode)) {
       // Skip interlaced modes altogether
-      if (devMode.interlaced)
+      if (devMode.dmDisplayFlags & DM_INTERLACED)
         continue;
 
       // Skip modes with incompatible formats
-      if (devMode.bitsPerPixel != GetMonitorFormatBpp(Format))
+      if (devMode.dmBitsPerPel != GetMonitorFormatBpp(Format))
         continue;
 
-      if (!forcedRatio.undefined() && Ratio<DWORD>(devMode.width, devMode.height) != forcedRatio)
+      if (!forcedRatio.undefined() && Ratio<DWORD>(devMode.dmPelsWidth, devMode.dmPelsHeight) != forcedRatio)
         continue;
 
       D3DDISPLAYMODEEX mode;
       mode.Size             = sizeof(D3DDISPLAYMODEEX);
-      mode.Width            = devMode.width;
-      mode.Height           = devMode.height;
-      mode.RefreshRate      = devMode.refreshRate.numerator / devMode.refreshRate.denominator;
+      mode.Width            = devMode.dmPelsWidth;
+      mode.Height           = devMode.dmPelsHeight;
+      mode.RefreshRate      = devMode.dmDisplayFrequency;
       mode.Format           = static_cast<D3DFORMAT>(Format);
       mode.ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
 

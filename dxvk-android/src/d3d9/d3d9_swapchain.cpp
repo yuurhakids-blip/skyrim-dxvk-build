@@ -6,10 +6,11 @@
 
 namespace dxvk {
 
-#ifndef DXVK_NATIVE
+
   struct D3D9WindowData {
     bool unicode;
     bool filter;
+    bool activateProcessed;
     WNDPROC proc;
     D3D9SwapChainEx* swapchain;
   };
@@ -18,6 +19,13 @@ namespace dxvk {
   static dxvk::recursive_mutex g_windowProcMapMutex;
   static std::unordered_map<HWND, D3D9WindowData> g_windowProcMap;
 
+  static void SetActivateProcessed(HWND window, bool processed)
+  {
+      std::lock_guard lock(g_windowProcMapMutex);
+      auto it = g_windowProcMap.find(window);
+      if (it != g_windowProcMap.end())
+        it->second.activateProcessed = processed;
+  }
 
   template <typename T, typename J, typename ... Args>
   auto CallCharsetFunction(T unicode, J ascii, bool isUnicode, Args... args) {
@@ -88,6 +96,7 @@ namespace dxvk {
     D3D9WindowData windowData;
     windowData.unicode = IsWindowUnicode(window);
     windowData.filter  = false;
+    windowData.activateProcessed = false;
     windowData.proc = reinterpret_cast<WNDPROC>(
       CallCharsetFunction(
       SetWindowLongPtrW, SetWindowLongPtrA, windowData.unicode,
@@ -128,7 +137,8 @@ namespace dxvk {
       windowData.swapchain->GetDevice()->GetCreationParameters(&create_parms);
 
       if (!(create_parms.BehaviorFlags & D3DCREATE_NOWINDOWCHANGES)) {
-        if (wparam) {
+        D3D9WindowMessageFilter filter(window);
+        if (wparam && !windowData.activateProcessed) {
           // Heroes of Might and Magic V needs this to resume drawing after a focus loss
           D3DPRESENT_PARAMETERS params;
           RECT rect;
@@ -137,19 +147,28 @@ namespace dxvk {
           windowData.swapchain->GetPresentParameters(&params);
           SetWindowPos(window, nullptr, rect.left, rect.top, params.BackBufferWidth, params.BackBufferHeight,
                        SWP_NOACTIVATE | SWP_NOZORDER);
+          SetActivateProcessed(window, true);
         }
-        else {
+        else if (!wparam) {
           if (IsWindowVisible(window))
             ShowWindow(window, SW_MINIMIZE);
+          SetActivateProcessed(window, false);
         }
       }
+    }
+    else if (message == WM_SIZE)
+    {
+      D3DDEVICE_CREATION_PARAMETERS create_parms;
+      windowData.swapchain->GetDevice()->GetCreationParameters(&create_parms);
+
+      if (!(create_parms.BehaviorFlags & D3DCREATE_NOWINDOWCHANGES) && !IsIconic(window))
+        PostMessageW(window, WM_ACTIVATEAPP, 1, GetCurrentThreadId());
     }
 
     return CallCharsetFunction(
       CallWindowProcW, CallWindowProcA, unicode,
         windowData.proc, window, message, wparam, lparam);
   }
-#endif
 
 
   static uint16_t MapGammaControlPoint(float x) {
@@ -163,25 +182,6 @@ namespace dxvk {
     float scale[2];
     float offset[2];
   };
-
-
-  static inline void ConvertDisplayMode(const D3DDISPLAYMODEEX& mode, wsi::WsiMode* wsiMode) {
-    wsiMode->width        = mode.Width;
-    wsiMode->height       = mode.Height;
-    wsiMode->refreshRate  = wsi::WsiRational{ mode.RefreshRate, 1 };
-    wsiMode->bitsPerPixel = GetMonitorFormatBpp(EnumerateFormat(mode.Format));
-    wsiMode->interlaced   = false;
-  }
-
-
-  static inline void ConvertDisplayMode(const wsi::WsiMode& devMode, D3DDISPLAYMODEEX* pMode) {
-      pMode->Size             = sizeof(D3DDISPLAYMODEEX);
-      pMode->Width            = devMode.width;
-      pMode->Height           = devMode.height;
-      pMode->RefreshRate      = devMode.refreshRate.numerator / devMode.refreshRate.denominator;
-      pMode->Format           = D3DFMT_X8R8G8B8;
-      pMode->ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
-  }
 
 
   D3D9SwapChainEx::D3D9SwapChainEx(
@@ -199,7 +199,7 @@ namespace dxvk {
     m_window = m_presentParams.hDeviceWindow;
 
     UpdatePresentRegion(nullptr, nullptr);
-    if (!pDevice->GetOptions()->deferSurfaceCreation)
+    if (m_window && !pDevice->GetOptions()->deferSurfaceCreation)
       CreatePresenter();
 
     CreateBackBuffers(m_presentParams.BackBufferCount);
@@ -216,12 +216,9 @@ namespace dxvk {
 
   D3D9SwapChainEx::~D3D9SwapChainEx() {
     DestroyBackBuffers();
-#ifndef DXVK_NATIVE
-    ResetWindowProc(m_window);
-#endif
 
-    wsi::restoreDisplayMode(m_monitor);
-    NotifyDisplayRefreshRate(0.0);
+    ResetWindowProc(m_window);
+    RestoreDisplayMode(m_monitor);
 
     m_device->waitForSubmission(&m_presentStatus);
     m_device->waitForIdle();
@@ -336,7 +333,7 @@ namespace dxvk {
     D3D9CommonTexture* dstTexInfo = dst->GetCommonTexture();
     D3D9CommonTexture* srcTexInfo = m_backBuffers.back()->GetCommonTexture();
 
-    if (unlikely(dstTexInfo->Desc()->Pool != D3DPOOL_SYSTEMMEM))
+    if (unlikely(dstTexInfo->Desc()->Pool != D3DPOOL_SYSTEMMEM && dstTexInfo->Desc()->Pool != D3DPOOL_SCRATCH))
       return D3DERR_INVALIDCALL;
 
     Rc<DxvkBuffer> dstBuffer = dstTexInfo->GetBuffer(dst->GetSubresource());
@@ -483,8 +480,9 @@ namespace dxvk {
         cImage, cSubresources, VkOffset3D { 0, 0, 0 },
         cLevelExtent);
     });
-    
-    dstTexInfo->SetWrittenByGPU(dst->GetSubresource(), true);
+
+    dstTexInfo->SetNeedsReadback(dst->GetSubresource(), true);
+    m_parent->TrackTextureMappingBufferSequenceNumber(dstTexInfo, dst->GetSubresource());
 
     return D3D_OK;
   }
@@ -597,14 +595,20 @@ namespace dxvk {
       *pRotation = D3DDISPLAYROTATION_IDENTITY;
 
     if (pMode != nullptr) {
-      wsi::WsiMode devMode = { };
+      DEVMODEW devMode = DEVMODEW();
+      devMode.dmSize = sizeof(devMode);
 
-      if (!wsi::getCurrentDisplayMode(GetDefaultMonitor(), &devMode)) {
+      if (!GetMonitorDisplayMode(GetDefaultMonitor(), ENUM_CURRENT_SETTINGS, &devMode)) {
         Logger::err("D3D9SwapChainEx::GetDisplayModeEx: Failed to enum display settings");
         return D3DERR_INVALIDCALL;
       }
 
-      ConvertDisplayMode(devMode, pMode);
+      pMode->Size             = sizeof(D3DDISPLAYMODEEX);
+      pMode->Width            = devMode.dmPelsWidth;
+      pMode->Height           = devMode.dmPelsHeight;
+      pMode->RefreshRate      = devMode.dmDisplayFrequency;
+      pMode->Format           = D3DFMT_X8R8G8B8;
+      pMode->ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
     }
 
     return D3D_OK;
@@ -627,9 +631,6 @@ namespace dxvk {
     if (pPresentParams->Windowed) {
       if (changeFullscreen)
         this->LeaveFullscreenMode();
-
-      // Port: the platform layer owns the (fullscreen) window; a smaller back
-      // buffer is scaled up to it on present (resolution scale), not resized.
     }
     else {
       if (changeFullscreen) {
@@ -637,14 +638,20 @@ namespace dxvk {
           return D3DERR_INVALIDCALL;
       }
 
-#ifdef _WIN32
       D3D9WindowMessageFilter filter(m_window);
-#endif
 
       if (!changeFullscreen) {
-        if (FAILED(ChangeDisplayMode(pPresentParams, pFullscreenDisplayMode, false)))
+        if (FAILED(ChangeDisplayMode(pPresentParams, pFullscreenDisplayMode)))
           return D3DERR_INVALIDCALL;
       }
+
+      // Move the window so that it covers the entire output    
+      RECT rect;
+      GetMonitorRect(GetDefaultMonitor(), &rect);
+    
+      ::SetWindowPos(m_window, HWND_TOPMOST,
+        rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+        SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
     }
 
     m_presentParams = *pPresentParams;
@@ -811,12 +818,7 @@ namespace dxvk {
     // Bump our frame id.
     ++m_frameId;
 
-    // Ensure SyncInterval >= 1 to prevent frame mixing between frames.
-    // SyncInterval = 0 (immediate present) causes screen tearing and
-    // frame reuse on Android/Turnip drivers.
-    UINT syncInterval = std::max(SyncInterval, 1u);
-
-    for (uint32_t i = 0; i < syncInterval || i < 1; i++) {
+    for (uint32_t i = 0; i < SyncInterval || i < 1; i++) {
       SynchronizePresent();
 
       // Presentation semaphores and WSI swap chain image
@@ -897,9 +899,7 @@ namespace dxvk {
     // Recreate swap chain if the previous present call failed
     VkResult status = m_device->waitForSubmission(&m_presentStatus);
 
-    // Port: Android reports SUBOPTIMAL for every present on a rotated display
-    // (the compositor applies the rotation); the swap chain is still usable.
-    if (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR)
+    if (status != VK_SUCCESS)
       RecreateSwapChain(m_vsync);
   }
 
@@ -994,7 +994,7 @@ namespace dxvk {
       VkImage imageHandle = m_presenter->getImage(i).image;
       
       Rc<DxvkImage> image = new DxvkImage(
-        m_device->vkd(), imageInfo, imageHandle);
+        m_device.ptr(), imageInfo, imageHandle);
 
       m_imageViews[i] = new DxvkImageView(
         m_device->vkd(), image, viewInfo);
@@ -1035,7 +1035,7 @@ namespace dxvk {
     desc.IsAttachmentOnly   = FALSE;
 
     for (uint32_t i = 0; i < m_backBuffers.size(); i++)
-      m_backBuffers[i] = new D3D9Surface(m_parent, &desc, this);
+      m_backBuffers[i] = new D3D9Surface(m_parent, &desc, this, nullptr);
 
     auto swapImage = m_backBuffers[0]->GetCommonTexture()->GetImage();
 
@@ -1048,19 +1048,13 @@ namespace dxvk {
     subresources.baseArrayLayer = 0;
     subresources.layerCount     = 1;
 
-    VkClearColorValue clearColor;
-    clearColor.float32[0] = 0.0f;
-    clearColor.float32[1] = 0.0f;
-    clearColor.float32[2] = 0.0f;
-    clearColor.float32[3] = 0.0f;
-
     m_context->beginRecording(
       m_device->createCommandList());
     
     for (uint32_t i = 0; i < m_backBuffers.size(); i++) {
-      m_context->clearColorImage(
+      m_context->initImage(
         m_backBuffers[i]->GetCommonTexture()->GetImage(),
-        clearColor, subresources);
+        subresources, VK_IMAGE_LAYOUT_UNDEFINED);
     }
 
     m_device->submitCommandList(
@@ -1120,8 +1114,9 @@ namespace dxvk {
 
     switch (Format) {
       default:
-        Logger::warn(str::format("D3D9SwapChainEx: Unexpected format: ", Format));
-        
+        Logger::warn(str::format("D3D9SwapChainEx: Unexpected format: ", Format));      
+     [[fallthrough]];
+
       case D3D9Format::A8R8G8B8:
       case D3D9Format::X8R8G8B8:
       case D3D9Format::A8B8G8R8:
@@ -1132,10 +1127,8 @@ namespace dxvk {
 
       case D3D9Format::A2R10G10B10:
       case D3D9Format::A2B10G10R10: {
-        // Adreno 640 / Turnip: PACK32 causes vertex explosion on 10-bit formats.
-        // Use PACK16-compatible fallbacks to avoid polygon stretching.
-        pDstFormats[n++] = { VK_FORMAT_R10X6_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-        pDstFormats[n++] = { VK_FORMAT_R10X6G10X6_UNORM_2PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+        pDstFormats[n++] = { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+        pDstFormats[n++] = { VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
       } break;
 
       case D3D9Format::X1R5G5B5:
@@ -1165,12 +1158,9 @@ namespace dxvk {
         pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
       pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
     } else {
-      // On Android/Turnip, always prefer FIFO/FIFO_RELAXED to avoid
-      // screen tearing and frame mixing during UI transitions.
-      // IMMEDIATE causes visible tearing; MAILBOX causes flicker on Adreno.
       if (m_parent->GetOptions()->tearFree != Tristate::True)
-        pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-      pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
+        pDstModes[n++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
+      pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
     return n;
@@ -1195,13 +1185,15 @@ namespace dxvk {
 
   HRESULT D3D9SwapChainEx::EnterFullscreenMode(
           D3DPRESENT_PARAMETERS* pPresentParams,
-    const D3DDISPLAYMODEEX*      pFullscreenDisplayMode) {
-    if (FAILED(ChangeDisplayMode(pPresentParams, pFullscreenDisplayMode, true))) {
+    const D3DDISPLAYMODEEX*      pFullscreenDisplayMode) {    
+    // Find a display mode that matches what we need
+    ::GetWindowRect(m_window, &m_windowState.rect);
+      
+    if (FAILED(ChangeDisplayMode(pPresentParams, pFullscreenDisplayMode))) {
       Logger::err("D3D9: EnterFullscreenMode: Failed to change display mode");
-      return D3DERR_NOTAVAILABLE;
+      return D3DERR_INVALIDCALL;
     }
 
-#ifndef DXVK_NATIVE
     // Testing shows we shouldn't hook WM_NCCALCSIZE but we shouldn't change
     // windows style either.
     //
@@ -1211,37 +1203,61 @@ namespace dxvk {
     HookWindowProc(m_window, this);
 
     D3D9WindowMessageFilter filter(m_window);
-#endif
+    
+    // Change the window flags to remove the decoration etc.
+    LONG style   = ::GetWindowLongW(m_window, GWL_STYLE);
+    LONG exstyle = ::GetWindowLongW(m_window, GWL_EXSTYLE);
+    
+    m_windowState.style = style;
+    m_windowState.exstyle = exstyle;
+    
+    style   &= ~WS_OVERLAPPEDWINDOW;
+    exstyle &= ~WS_EX_OVERLAPPEDWINDOW;
+    
+    ::SetWindowLongW(m_window, GWL_STYLE, style);
+    ::SetWindowLongW(m_window, GWL_EXSTYLE, exstyle);
+    
+    // Move the window so that it covers the entire output    
+    RECT rect;
+    GetMonitorRect(GetDefaultMonitor(), &rect);
+    
+    ::SetWindowPos(m_window, HWND_TOPMOST,
+      rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+      SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
     
     m_monitor = GetDefaultMonitor();
-
-    if (!wsi::enterFullscreenMode(m_monitor, m_window, &m_windowState, true)) {
-        Logger::err("D3D9: EnterFullscreenMode: Failed to enter fullscreen mode");
-        return D3DERR_NOTAVAILABLE;
-    }
-
     return D3D_OK;
   }
   
   
-  HRESULT D3D9SwapChainEx::LeaveFullscreenMode() {    
-    if (!wsi::restoreDisplayMode(m_monitor))
+  HRESULT D3D9SwapChainEx::LeaveFullscreenMode() {
+    if (!IsWindow(m_window))
+      return D3DERR_INVALIDCALL;
+    
+    if (FAILED(RestoreDisplayMode(m_monitor)))
       Logger::warn("D3D9: LeaveFullscreenMode: Failed to restore display mode");
-    NotifyDisplayRefreshRate(0.0);
     
     m_monitor = nullptr;
 
-#ifndef DXVK_NATIVE
     ResetWindowProc(m_window);
-#endif
     
-    if (!wsi::isWindow(m_window))
-      return D3D_OK;
-
-    if (!wsi::leaveFullscreenMode(m_window, &m_windowState)) {
-      Logger::err("D3D9: LeaveFullscreenMode: Failed to exit fullscreen mode");
-      return D3DERR_NOTAVAILABLE;
+    // Only restore the window style if the application hasn't
+    // changed them. This is in line with what native D3D9 does.
+    LONG curStyle   = ::GetWindowLongW(m_window, GWL_STYLE) & ~WS_VISIBLE;
+    LONG curExstyle = ::GetWindowLongW(m_window, GWL_EXSTYLE) & ~WS_EX_TOPMOST;
+    
+    if (curStyle == (m_windowState.style & ~(WS_VISIBLE | WS_OVERLAPPEDWINDOW))
+     && curExstyle == (m_windowState.exstyle & ~(WS_EX_TOPMOST | WS_EX_OVERLAPPEDWINDOW))) {
+      ::SetWindowLongW(m_window, GWL_STYLE,   m_windowState.style);
+      ::SetWindowLongW(m_window, GWL_EXSTYLE, m_windowState.exstyle);
     }
+    
+    // Restore window position and apply the style
+    const RECT rect = m_windowState.rect;
+    
+    ::SetWindowPos(m_window, 0,
+      rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+      SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
     
     return D3D_OK;
   }
@@ -1249,8 +1265,7 @@ namespace dxvk {
   
   HRESULT D3D9SwapChainEx::ChangeDisplayMode(
           D3DPRESENT_PARAMETERS* pPresentParams,
-    const D3DDISPLAYMODEEX*      pFullscreenDisplayMode,
-          bool                   EnteringFullscreen) {
+    const D3DDISPLAYMODEEX*      pFullscreenDisplayMode) {
     D3DDISPLAYMODEEX mode;
 
     if (pFullscreenDisplayMode) {
@@ -1264,15 +1279,44 @@ namespace dxvk {
       mode.Size             = sizeof(D3DDISPLAYMODEEX);
     }
 
-    wsi::WsiMode wsiMode = { };
-    ConvertDisplayMode(mode, &wsiMode);
+    DEVMODEW devMode = { };
+    devMode.dmSize       = sizeof(devMode);
+    devMode.dmFields     = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    devMode.dmPelsWidth  = mode.Width;
+    devMode.dmPelsHeight = mode.Height;
+    devMode.dmBitsPerPel = GetMonitorFormatBpp(EnumerateFormat(mode.Format));
+    
+    if (mode.RefreshRate != 0)  {
+      devMode.dmFields |= DM_DISPLAYFREQUENCY;
+      devMode.dmDisplayFrequency = mode.RefreshRate;
+    }
+    
+    HMONITOR monitor = GetDefaultMonitor();
 
-    if (!wsi::setWindowMode(GetDefaultMonitor(), m_window, &wsiMode, EnteringFullscreen))
+    if (!SetMonitorDisplayMode(monitor, &devMode))
       return D3DERR_NOTAVAILABLE;
+
+    devMode.dmFields = DM_DISPLAYFREQUENCY;
+    
+    if (GetMonitorDisplayMode(monitor, ENUM_CURRENT_SETTINGS, &devMode))
+      NotifyDisplayRefreshRate(double(devMode.dmDisplayFrequency));
+    else
+      NotifyDisplayRefreshRate(0.0);
 
     return D3D_OK;
   }
+  
+  
+  HRESULT D3D9SwapChainEx::RestoreDisplayMode(HMONITOR hMonitor) {
+    if (hMonitor == nullptr)
+      return D3DERR_INVALIDCALL;
+    
+    if (!RestoreMonitorDisplayMode())
+      return D3DERR_NOTAVAILABLE;
 
+    NotifyDisplayRefreshRate(0.0);
+    return D3D_OK;
+  }
 
   bool    D3D9SwapChainEx::UpdatePresentRegion(const RECT* pSourceRect, const RECT* pDestRect) {
     if (pSourceRect == nullptr) {

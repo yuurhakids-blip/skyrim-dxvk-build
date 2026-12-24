@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(dxvk_d3d9)
 
-# dxvk-native D3D9 (native-1.9.2b, patched for mobile GPUs). Source list and
-# generated shader headers come from a desktop meson build (tools/make_android.py).
+# DXVK 1.10.3 Android build - patched for mobile GPUs
 add_library(dxvk_d3d9 SHARED
     src/d3d9/d3d9_adapter.cpp
+    src/d3d9/d3d9_annotation.cpp
     src/d3d9/d3d9_buffer.cpp
     src/d3d9/d3d9_common_buffer.cpp
     src/d3d9/d3d9_common_texture.cpp
@@ -58,6 +58,7 @@ add_library(dxvk_d3d9 SHARED
     src/dxvk/dxvk_device.cpp
     src/dxvk/dxvk_device_filter.cpp
     src/dxvk/dxvk_extensions.cpp
+    src/dxvk/dxvk_fence.cpp
     src/dxvk/dxvk_format.cpp
     src/dxvk/dxvk_framebuffer.cpp
     src/dxvk/dxvk_gpu_event.cpp
@@ -66,7 +67,6 @@ add_library(dxvk_d3d9 SHARED
     src/dxvk/dxvk_image.cpp
     src/dxvk/dxvk_instance.cpp
     src/dxvk/dxvk_lifetime.cpp
-    src/dxvk/dxvk_main.cpp
     src/dxvk/dxvk_memory.cpp
     src/dxvk/dxvk_meta_blit.cpp
     src/dxvk/dxvk_meta_clear.cpp
@@ -105,17 +105,18 @@ add_library(dxvk_d3d9 SHARED
     src/util/config/config.cpp
     src/util/log/log.cpp
     src/util/log/log_debug.cpp
-    src/util/platform/thread_native.cpp
-    src/util/platform/util_env_linux.cpp
-    src/util/platform/util_luid_linux.cpp
-    src/util/platform/util_string_linux.cpp
+    src/util/thread.cpp
+    src/util/util_env.cpp
+    src/util/util_fps_limiter.cpp
+    src/util/util_gdi.cpp
+    src/util/util_luid.cpp
+    src/util/util_matrix.cpp
+    src/util/util_monitor.cpp
+    src/util/util_shared_res.cpp
+    src/util/util_string.cpp
     src/util/sha1/sha1.c
     src/util/sha1/sha1_util.cpp
     src/util/sync/sync_recursive.cpp
-    src/util/util_env.cpp
-    src/util/util_fps_limiter.cpp
-    src/util/util_matrix.cpp
-    src/util/util_monitor.cpp
     src/vulkan/vulkan_loader.cpp
     src/vulkan/vulkan_names.cpp
     src/vulkan/vulkan_presenter.cpp
@@ -132,5 +133,4 @@ target_compile_definitions(dxvk_d3d9 PRIVATE NOMINMAX _WIN32_WINNT=0xa00 DXVK_NA
     DXVK_WSI_SDL2 DXVK_PLATFORM_LINUX _FILE_OFFSET_BITS=64)
 target_compile_options(dxvk_d3d9 PRIVATE -O2 "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdint>" "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring>"
     -Wno-deprecated-declarations -Wno-everything -fvisibility=default)
-link_directories(/data/data/com.termux/files/home/skyrim-re/app604/lib/arm64-v8a)
-target_link_libraries(dxvk_d3d9 PRIVATE SDL2 vulkan $<$<BOOL:${ANDROID}>:log>)
+target_link_libraries(dxvk_d3d9 PRIVATE vulkan $<$<BOOL:${ANDROID}>:log>)

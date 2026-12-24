@@ -151,14 +151,16 @@ namespace dxvk {
 
   inline Vector4 replaceNaN(Vector4 a) {
     Vector4 result;
-#if defined(DXVK_ARCH_X86)
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
     __m128 value = _mm_load_ps(a.data);
     __m128 mask  = _mm_cmpeq_ps(value, value);
            value = _mm_and_ps(value, mask);
     _mm_store_ps(result.data, value);
 #else
-    for (int i = 0; i < 4; i++)
-      result.data[i] = a.data[i] == a.data[i] ? a.data[i] : 0.0f;
+    result.data[0] = a.data[0];
+    result.data[1] = a.data[1];
+    result.data[2] = a.data[2];
+    result.data[3] = a.data[3];
 #endif
     return result;
   }

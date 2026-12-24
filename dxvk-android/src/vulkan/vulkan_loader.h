@@ -195,6 +195,11 @@ namespace dxvk::vk {
     VULKAN_FN(vkWaitForFences);
     VULKAN_FN(vkCreateSemaphore);
     VULKAN_FN(vkDestroySemaphore);
+
+    #ifdef VK_KHR_timeline_semaphore
+    VULKAN_FN(vkGetSemaphoreCounterValueKHR);
+    VULKAN_FN(vkWaitSemaphoresKHR);
+    #endif
     VULKAN_FN(vkCreateEvent);
     VULKAN_FN(vkDestroyEvent);
     VULKAN_FN(vkGetEventStatus);

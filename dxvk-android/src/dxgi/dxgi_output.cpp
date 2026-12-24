@@ -12,7 +12,6 @@
 #include "dxgi_output.h"
 #include "dxgi_swapchain.h"
 
-#include "../wsi/wsi_mode.h"
 #include "../dxvk/dxvk_format.h"
 
 namespace dxvk {
@@ -122,12 +121,20 @@ namespace dxvk {
     // Both or neither must be zero
     if ((pModeToMatch->Width == 0) ^ (pModeToMatch->Height == 0))
       return DXGI_ERROR_INVALID_CALL;
-    
-    wsi::WsiMode activeWsiMode = { };
-    wsi::getCurrentDisplayMode(m_monitor, &activeWsiMode);
 
-    DXGI_MODE_DESC1 activeMode = { };
-    ConvertDisplayMode(activeWsiMode, &activeMode);
+    DEVMODEW devMode;
+    devMode.dmSize = sizeof(devMode);
+
+    if (!GetMonitorDisplayMode(m_monitor, ENUM_CURRENT_SETTINGS, &devMode))
+      return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+
+    DXGI_MODE_DESC activeMode = { };
+    activeMode.Width            = devMode.dmPelsWidth;
+    activeMode.Height           = devMode.dmPelsHeight;
+    activeMode.RefreshRate      = { devMode.dmDisplayFrequency, 1 };
+    activeMode.Format           = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; // FIXME
+    activeMode.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE;
+    activeMode.Scaling          = DXGI_MODE_SCALING_UNSPECIFIED;
 
     DXGI_MODE_DESC1 defaultMode;
     defaultMode.Width            = 0;
@@ -214,17 +221,18 @@ namespace dxvk {
           DXGI_OUTPUT_DESC1*    pDesc) {
     if (pDesc == nullptr)
       return DXGI_ERROR_INVALID_CALL;
+    
+    ::MONITORINFOEXW monInfo;
+    monInfo.cbSize = sizeof(monInfo);
 
-    if (!wsi::getDesktopCoordinates(m_monitor, &pDesc->DesktopCoordinates)) {
-      Logger::err("DXGI: Failed to query monitor coords");
+    if (!::GetMonitorInfoW(m_monitor, reinterpret_cast<MONITORINFO*>(&monInfo))) {
+      Logger::err("DXGI: Failed to query monitor info");
       return E_FAIL;
     }
-
-    if (!wsi::getDisplayName(m_monitor, pDesc->DeviceName)) {
-      Logger::err("DXGI: Failed to query monitor name");
-      return E_FAIL;
-    }
-
+    
+    std::memcpy(pDesc->DeviceName, monInfo.szDevice, std::size(pDesc->DeviceName));
+    
+    pDesc->DesktopCoordinates = monInfo.rcMonitor;
     pDesc->AttachedToDesktop  = 1;
     pDesc->Rotation           = DXGI_MODE_ROTATION_UNSPECIFIED;
     pDesc->Monitor            = m_monitor;
@@ -292,27 +300,28 @@ namespace dxvk {
 
     // Walk over all modes that the display supports and
     // return those that match the requested format etc.
-    wsi::WsiMode devMode = { };
+    DEVMODEW devMode = { };
+    devMode.dmSize = sizeof(DEVMODEW);
     
     uint32_t srcModeId = 0;
     uint32_t dstModeId = 0;
     
     std::vector<DXGI_MODE_DESC1> modeList;
     
-    while (wsi::getDisplayMode(m_monitor, srcModeId++, &devMode)) {
+    while (GetMonitorDisplayMode(m_monitor, srcModeId++, &devMode)) {
       // Skip interlaced modes altogether
-      if (devMode.interlaced)
+      if (devMode.dmDisplayFlags & DM_INTERLACED)
         continue;
       
       // Skip modes with incompatible formats
-      if (devMode.bitsPerPixel != GetMonitorFormatBpp(EnumFormat))
+      if (devMode.dmBitsPerPel != GetMonitorFormatBpp(EnumFormat))
         continue;
       
       if (pDesc != nullptr) {
         DXGI_MODE_DESC1 mode;
-        mode.Width            = devMode.width;
-        mode.Height           = devMode.height;
-        mode.RefreshRate      = { devMode.refreshRate.numerator, devMode.refreshRate.denominator };
+        mode.Width            = devMode.dmPelsWidth;
+        mode.Height           = devMode.dmPelsHeight;
+        mode.RefreshRate      = { devMode.dmDisplayFrequency * 1000, 1000 };
         mode.Format           = EnumFormat;
         mode.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE;
         mode.Scaling          = DXGI_MODE_SCALING_UNSPECIFIED;
@@ -518,31 +527,7 @@ namespace dxvk {
   void DxgiOutput::FilterModesByDesc(
           std::vector<DXGI_MODE_DESC1>& Modes,
     const DXGI_MODE_DESC1&              TargetMode) {
-    uint32_t minDiffResolution  = 0;
-    uint32_t minDiffRefreshRate = 0;
-
-    if (TargetMode.Width) {
-      minDiffResolution = std::accumulate(
-        Modes.begin(), Modes.end(), std::numeric_limits<uint32_t>::max(),
-        [&TargetMode] (uint32_t current, const DXGI_MODE_DESC1& mode) {
-          uint32_t diff = std::abs(int32_t(TargetMode.Width  - mode.Width))
-                        + std::abs(int32_t(TargetMode.Height - mode.Height));
-          return std::min(current, diff);
-        });
-    }
-
-    if (TargetMode.RefreshRate.Numerator && TargetMode.RefreshRate.Denominator) {
-      minDiffRefreshRate = std::accumulate(
-        Modes.begin(), Modes.end(), std::numeric_limits<uint64_t>::max(),
-        [&TargetMode] (uint64_t current, const DXGI_MODE_DESC1& mode) {
-          uint64_t rate = uint64_t(mode.RefreshRate.Numerator)
-                        * uint64_t(TargetMode.RefreshRate.Denominator)
-                        / uint64_t(mode.RefreshRate.Denominator);
-          uint64_t diff = std::abs(int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
-          return std::min(current, diff);
-        });
-    }
-
+    // Filter modes based on format properties
     bool testScanlineOrder = false;
     bool testScaling       = false;
     bool testFormat        = false;
@@ -568,21 +553,53 @@ namespace dxvk {
       if (testFormat)
         skipMode |= it->Format != TargetMode.Format;
 
-      if (TargetMode.Width) {
+      it = skipMode ? Modes.erase(it) : ++it;
+    }
+
+    // Filter by closest resolution
+    uint32_t minDiffResolution  = 0;
+
+    if (TargetMode.Width) {
+      minDiffResolution = std::accumulate(
+        Modes.begin(), Modes.end(), std::numeric_limits<uint32_t>::max(),
+        [&TargetMode] (uint32_t current, const DXGI_MODE_DESC1& mode) {
+          uint32_t diff = std::abs(int32_t(TargetMode.Width  - mode.Width))
+                        + std::abs(int32_t(TargetMode.Height - mode.Height));
+          return std::min(current, diff);
+        });
+
+      for (auto it = Modes.begin(); it != Modes.end(); ) {
         uint32_t diff = std::abs(int32_t(TargetMode.Width  - it->Width))
                       + std::abs(int32_t(TargetMode.Height - it->Height));
-        skipMode |= diff != minDiffResolution;
-      }
 
-      if (TargetMode.RefreshRate.Numerator && TargetMode.RefreshRate.Denominator) {
+        bool skipMode = diff != minDiffResolution;
+        it = skipMode ? Modes.erase(it) : ++it;
+      }
+    }
+
+    // Filter by closest refresh rate
+    uint32_t minDiffRefreshRate = 0;
+
+    if (TargetMode.RefreshRate.Numerator && TargetMode.RefreshRate.Denominator) {
+      minDiffRefreshRate = std::accumulate(
+        Modes.begin(), Modes.end(), std::numeric_limits<uint64_t>::max(),
+        [&TargetMode] (uint64_t current, const DXGI_MODE_DESC1& mode) {
+          uint64_t rate = uint64_t(mode.RefreshRate.Numerator)
+                        * uint64_t(TargetMode.RefreshRate.Denominator)
+                        / uint64_t(mode.RefreshRate.Denominator);
+          uint64_t diff = std::abs(int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
+          return std::min(current, diff);
+        });
+
+      for (auto it = Modes.begin(); it != Modes.end(); ) {
         uint64_t rate = uint64_t(it->RefreshRate.Numerator)
                       * uint64_t(TargetMode.RefreshRate.Denominator)
                       / uint64_t(it->RefreshRate.Denominator);
         uint64_t diff = std::abs(int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
-        skipMode |= diff != minDiffRefreshRate;
-      }
 
-      it = skipMode ? Modes.erase(it) : ++it;
+        bool skipMode = diff != minDiffRefreshRate;
+        it = skipMode ? Modes.erase(it) : ++it;
+      }
     }
   }
 

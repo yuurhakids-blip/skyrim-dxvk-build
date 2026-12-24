@@ -19,10 +19,6 @@ namespace dxvk {
     Fetch4            = 9,
 
     SamplerDepthMode  = 10,
-
-    // Port: per vertex-shader input, bit n = x255 (UBYTE4 fetched as UNORM),
-    // bit 16+n = x32767 (SHORT2/4 fetched as SNORM), for GPUs without SCALED vertex formats.
-    VertexScaleMask   = 11,
   };
 
 }

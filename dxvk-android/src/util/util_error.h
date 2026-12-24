@@ -1,7 +1,6 @@
 #pragma once
 
 #include <string>
-#include <cstdio>
 
 namespace dxvk {
   
@@ -17,11 +16,7 @@ namespace dxvk {
     
     DxvkError() { }
     DxvkError(std::string&& message)
-    : m_message(std::move(message)) {
-      // Port: errors that escape to std::terminate would otherwise go unlogged.
-      std::fprintf(stderr, "DxvkError: %s\n", m_message.c_str());
-      std::fflush(stderr);
-    }
+    : m_message(std::move(message)) { }
     
     const std::string& message() const {
       return m_message;
