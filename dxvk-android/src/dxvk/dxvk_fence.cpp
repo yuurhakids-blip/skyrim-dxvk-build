@@ -58,23 +58,7 @@ namespace dxvk {
 
     if (vr != VK_SUCCESS)
       throw DxvkError("Failed to create timeline semaphore");
-
-    if (info.sharedHandle != INVALID_HANDLE_VALUE) {
-      if (externalFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) {
-        VkImportSemaphoreWin32HandleInfoKHR importInfo = { VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR };
-        importInfo.semaphore = m_semaphore;
-        importInfo.handleType = info.sharedType;
-        importInfo.handle = info.sharedHandle;
-
-        vr = m_vkd->vkImportSemaphoreWin32HandleKHR(m_vkd->device(), &importInfo);
-        if (vr != VK_SUCCESS)
-          throw DxvkError("Failed to import timeline semaphore");
-      } else {
-        Logger::warn(str::format("Importing semaphores of type ", info.sharedType, " not supported by device"));
-      }
-    }
   }
-
 
   DxvkFence::~DxvkFence() {
     if (m_thread.joinable()) {
