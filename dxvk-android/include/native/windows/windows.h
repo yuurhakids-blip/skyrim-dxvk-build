@@ -145,10 +145,25 @@ typedef struct tagMONITORINFOEXW {
 #define DISP_CHANGE_SUCCESSFUL 0
 #define CP_UTF8 65001
 
-// Dynamic library - stubs
+// Dynamic library
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+inline HMODULE LoadLibraryA(LPCSTR lpFileName) {
+  return (HMODULE)dlopen(lpFileName, RTLD_NOW | RTLD_LOCAL);
+}
+inline HMODULE GetModuleHandleW(LPCWSTR lpModuleName) {
+  (void)lpModuleName;
+  return nullptr;
+}
+inline void* GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
+  if (hModule == nullptr) return nullptr;
+  return dlsym(hModule, lpProcName);
+}
+#else
 inline HMODULE LoadLibraryA(LPCSTR lpFileName) { return nullptr; }
 inline HMODULE GetModuleHandleW(LPCWSTR lpModuleName) { return nullptr; }
 inline void* GetProcAddress(HMODULE hModule, LPCSTR lpProcName) { return nullptr; }
+#endif
 
 typedef RECT* LPRECT;
 typedef const RECT* LPCRECT;
