@@ -298,8 +298,16 @@ namespace dxvk::wsi {
           VkInstance          instance,
           VkSurfaceKHR*       pSurface) {
     NativeSurface ns;
-    if (!nativeSurface(hWindow, &ns) || !ns.window)
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+    if (!nativeSurface(hWindow, &ns) || !ns.window) {
+      // Fallback: the port may not have called dxvk_native_surface() yet, or
+      // the guest HWND doesn't match. Use SDL_Vulkan_CreateSurface directly
+      // with the SDL window registered via dxvk_set_window_override().
+      if (portWindowOverride && SDL_Vulkan_CreateSurface) {
+        if (SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
+          return VK_SUCCESS;
+      }
+      return VK_ERROR_INITIALIZATION_FAILED;
+    }
 
     auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
       pfnVkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
