@@ -646,6 +646,7 @@ namespace dxvk {
 
   struct ConfigContext {
     bool active;
+    std::string section;
   };
 
 
@@ -669,6 +670,7 @@ namespace dxvk {
       /* On Android all apps run under app_process64, so exe-name section
        * matching never works.  Apply options from every section. */
       ctx.active = true;
+      ctx.section = key.str();
     } else {
       while (n < line.size() && isValidKeyChar(line[n]))
         key << line[n++];
@@ -694,7 +696,7 @@ namespace dxvk {
       }
       
       if (ctx.active)
-        config.setOption(key.str(), value.str());
+        config.setOption(ctx.section.empty() ? key.str() : ctx.section + "." + key.str(), value.str());
     }
   }
 
@@ -855,6 +857,7 @@ namespace dxvk {
     // Initialize parser context
     ConfigContext ctx;
     ctx.active = true;
+    ctx.section = "";
 
     // Parse the file line by line
     std::string line;
