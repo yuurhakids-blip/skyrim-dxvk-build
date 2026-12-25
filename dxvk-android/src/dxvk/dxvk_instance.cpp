@@ -199,7 +199,7 @@ namespace dxvk {
     }
 
     // Create the Vulkan instance loader
-    m_vki = new vk::InstanceFn(m_vkl, !args.instance, instance);
+    m_vki = new vk::InstanceFn(m_vkl.ptr(), !args.instance, instance);
 
     if (enableValidation) {
       VkDebugUtilsMessengerCreateInfoEXT messengerInfo = { VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT };

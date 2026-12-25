@@ -86,9 +86,11 @@ namespace dxvk {
         }
 
         if (createInfo.sharing.mode == DxvkSharedHandleMode::Import) {
+#ifdef VK_USE_PLATFORM_WIN32_KHR
           memoryProperties.sharedImportWin32 = { VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR };
           memoryProperties.sharedImportWin32.handleType = createInfo.sharing.type;
           memoryProperties.sharedImportWin32.handle = createInfo.sharing.handle;
+#endif
         }
       }
 

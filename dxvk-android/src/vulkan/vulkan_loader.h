@@ -69,12 +69,15 @@ namespace dxvk::vk {
    * creating an actual Vulkan instance.
    */
   struct LibraryFn : LibraryLoader {
-    LibraryFn();
+    LibraryFn(PFN_vkGetInstanceProcAddr loaderProc = nullptr);
     ~LibraryFn();
     
+    VULKAN_FN(vkGetInstanceProcAddr);
     VULKAN_FN(vkCreateInstance);
     VULKAN_FN(vkEnumerateInstanceLayerProperties);
     VULKAN_FN(vkEnumerateInstanceExtensionProperties);
+    
+    bool valid() const { return vkGetInstanceProcAddr != nullptr; }
   };
   
   
@@ -85,7 +88,7 @@ namespace dxvk::vk {
    * are independent of any Vulkan devices.
    */
   struct InstanceFn : InstanceLoader {
-    InstanceFn(bool owned, VkInstance instance);
+    InstanceFn(LibraryFn* loader, bool owned, VkInstance instance);
     ~InstanceFn();
     
     VULKAN_FN(vkCreateDevice);
@@ -149,6 +152,8 @@ namespace dxvk::vk {
     #endif
 
     #ifdef VK_EXT_debug_utils
+    VULKAN_FN(vkCreateDebugUtilsMessengerEXT);
+    VULKAN_FN(vkDestroyDebugUtilsMessengerEXT);
     VULKAN_FN(vkCmdBeginDebugUtilsLabelEXT);
     VULKAN_FN(vkCmdEndDebugUtilsLabelEXT);
     VULKAN_FN(vkCmdInsertDebugUtilsLabelEXT);

@@ -54,11 +54,16 @@ namespace dxvk::vk {
   }
   
   
-  LibraryFn::LibraryFn() { }
+  LibraryFn::LibraryFn(PFN_vkGetInstanceProcAddr loaderProc) {
+    if (loaderProc)
+      vkGetInstanceProcAddr = loaderProc;
+    else
+      vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(sym("vkGetInstanceProcAddr"));
+  }
   LibraryFn::~LibraryFn() { }
   
   
-  InstanceFn::InstanceFn(bool owned, VkInstance instance)
+  InstanceFn::InstanceFn(LibraryFn* loader, bool owned, VkInstance instance)
   : InstanceLoader(owned, instance) { }
   InstanceFn::~InstanceFn() {
     if (m_owned)
