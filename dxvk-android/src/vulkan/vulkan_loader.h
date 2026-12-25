@@ -375,16 +375,24 @@ namespace dxvk::vk {
     VULKAN_FN(vkGetBufferDeviceAddressKHR);
     #endif
 
-    // Vulkan 1.2+ core functions used by DXVK 2.4.1
+    // Vulkan 1.2 core dynamic state functions (used without EXT suffix by DXVK 2.4.1)
     VULKAN_FN(vkCmdBindVertexBuffers2);
     VULKAN_FN(vkCmdDrawIndirectCount);
     VULKAN_FN(vkCmdDrawIndexedIndirectCount);
+    VULKAN_FN(vkCmdSetCullMode);
     VULKAN_FN(vkCmdSetDepthBiasEnable);
     VULKAN_FN(vkCmdSetDepthBoundsTestEnable);
+    VULKAN_FN(vkCmdSetDepthCompareOp);
     VULKAN_FN(vkCmdSetDepthTestEnable);
+    VULKAN_FN(vkCmdSetDepthWriteEnable);
+    VULKAN_FN(vkCmdSetFrontFace);
+    VULKAN_FN(vkCmdSetScissorWithCount);
+    VULKAN_FN(vkCmdSetStencilOp);
+    VULKAN_FN(vkCmdSetStencilTestEnable);
 
     // Vulkan 1.3 core functions used by DXVK 2.4.1
     VULKAN_FN(vkCmdBeginRendering);
+    VULKAN_FN(vkCmdBlitImage2);
     VULKAN_FN(vkCmdCopyBuffer2);
     VULKAN_FN(vkCmdCopyBufferToImage2);
     VULKAN_FN(vkCmdCopyImage2);
@@ -392,11 +400,9 @@ namespace dxvk::vk {
     VULKAN_FN(vkCmdEndRendering);
     VULKAN_FN(vkCmdPipelineBarrier2);
     VULKAN_FN(vkCmdResolveImage2);
+    VULKAN_FN(vkCmdSetEvent2);
 
     // Extension functions used by DXVK 2.4.1
-    #ifdef VK_KHR_index_type_uint8
-    VULKAN_FN(vkCmdBindIndexBuffer2KHR);
-    #endif
     #ifdef VK_EXT_alpha_to_coverage_enable
     VULKAN_FN(vkCmdSetAlphaToCoverageEnableEXT);
     #endif
@@ -405,6 +411,13 @@ namespace dxvk::vk {
     #endif
     #ifdef VK_EXT_depth_bias_control
     VULKAN_FN(vkCmdSetDepthBias2EXT);
+    #endif
+    #ifdef VK_EXT_extended_dynamic_state
+    VULKAN_FN(vkCmdSetRasterizationSamplesEXT);
+    VULKAN_FN(vkCmdSetSampleMaskEXT);
+    #endif
+    #ifdef VK_KHR_index_type_uint8
+    VULKAN_FN(vkCmdBindIndexBuffer2KHR);
     #endif
   };
   
