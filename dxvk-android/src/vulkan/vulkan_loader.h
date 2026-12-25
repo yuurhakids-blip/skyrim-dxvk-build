@@ -36,7 +36,7 @@ namespace dxvk::vk {
   struct InstanceLoader : public RcObject {
     InstanceLoader(bool owned, VkInstance instance);
     PFN_vkVoidFunction sym(const char* name) const;
-    PFN_vkVoidFunction getLoaderProc() const { return reinterpret_cast<PFN_vkVoidFunction>(m_getInstanceProcAddr); }
+    PFN_vkGetInstanceProcAddr getLoaderProc() const { return m_getInstanceProcAddr; }
     VkInstance instance() const { return m_instance; }
   protected:
     const PFN_vkGetInstanceProcAddr m_getInstanceProcAddr;
