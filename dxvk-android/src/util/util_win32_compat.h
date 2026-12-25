@@ -2,24 +2,12 @@
 
 #if defined(__unix__)
 
-#include <windows.h>
 #include <dlfcn.h>
 
 #include "log/log.h"
 
-inline HMODULE LoadLibraryA(LPCSTR lpLibFileName) {
-  return dlopen(lpLibFileName, RTLD_NOW);
-}
-
 inline void FreeLibrary(HMODULE module) {
   dlclose(module);
-}
-
-inline void* GetProcAddress(HMODULE module, LPCSTR lpProcName) {
-  if (!module)
-    return nullptr;
-
-  return dlsym(module, lpProcName);
 }
 
 inline HANDLE CreateSemaphoreA(
@@ -57,23 +45,9 @@ inline BOOL DuplicateHandle(
   return FALSE;
 }
 
-inline BOOL CloseHandle(HANDLE hObject) {
-  dxvk::Logger::warn("CloseHandle not implemented.");
-  return FALSE;
-}
-
 inline HANDLE GetCurrentProcess() {
   dxvk::Logger::warn("GetCurrentProcess not implemented.");
   return nullptr;
-}
-
-inline HDC CreateCompatibleDC(HDC hdc) {
-  dxvk::Logger::warn("CreateCompatibleDC not implemented.");
-  return nullptr;
-}
-
-inline BOOL DeleteDC(HDC hdc) {
-  return FALSE;
 }
 
 #endif
