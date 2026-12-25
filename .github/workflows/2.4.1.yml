@@ -70,7 +70,8 @@ jobs:
             base="${s%.*}"
             glslangValidator -V --quiet --vn "$base" "src/dxvk/hud/shaders/$s" -o "generated/$base.h"
           done
-          for f in generated/hud_text_vert.h generated/hud_text_frag.h generated/hud_graph_vert.h generated/hud_graph_frag.h; do
+          glslangValidator -V --quiet --vn dxvk_dummy_frag "src/dxvk/shaders/dxvk_dummy_frag.frag" -o "generated/dxvk_dummy_frag.h"
+          for f in generated/hud_text_vert.h generated/hud_text_frag.h generated/hud_graph_vert.h generated/hud_graph_frag.h generated/dxvk_dummy_frag.h; do
             grep -q "0x07230203" "$f" || { echo "ERROR: invalid SPIR-V header $f"; exit 1; }
           done
 
