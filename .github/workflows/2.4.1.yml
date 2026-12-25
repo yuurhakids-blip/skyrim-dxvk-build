@@ -65,6 +65,7 @@ jobs:
       - name: Generate HUD shader SPIR-V headers
         working-directory: ${{ github.workspace }}/dxvk-android
         run: |
+          mkdir -p generated
           for s in hud_text_vert.vert hud_text_frag.frag hud_graph_vert.vert hud_graph_frag.frag; do
             base="${s%.*}"
             glslangValidator -V --quiet --vn "$base" "src/dxvk/hud/shaders/$s" -o "generated/$base.h"
