@@ -86,6 +86,7 @@ namespace dxvk {
     
     ~Rc() {
       this->decRef();
+      m_object = nullptr;
     }
     
     T& operator *  () const { return *m_object; }
@@ -102,12 +103,12 @@ namespace dxvk {
     
     T* m_object = nullptr;
     
-    void incRef() const {
+    force_inline void incRef() const {
       if (m_object != nullptr)
         m_object->incRef();
     }
     
-    void decRef() const {
+    force_inline void decRef() const {
       if (m_object != nullptr) {
         if (m_object->decRef() == 0)
           delete m_object;

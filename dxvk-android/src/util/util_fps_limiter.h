@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "thread.h"
 #include "util_time.h"
 
@@ -26,17 +28,7 @@ namespace dxvk {
      * \brief Sets target frame rate
      * \param [in] frameRate Target frame rate
      */
-    void setTargetFrameRate(double frameRate);
-
-    /**
-     * \brief Sets display refresh rate
-     *
-     * This information is used to decide whether or not
-     * the limiter should be active in the first place in
-     * case vertical synchronization is enabled.
-     * \param [in] refreshRate Current refresh rate
-     */
-    void setDisplayRefreshRate(double refreshRate);
+    void setTargetFrameRate(double frameRate, uint32_t maxLatency);
 
     /**
      * \brief Stalls calling thread as necessary
@@ -44,45 +36,27 @@ namespace dxvk {
      * Blocks the calling thread if the limiter is enabled
      * and the time since the last call to \ref delay is
      * shorter than the target interval.
-     * \param [in] vsyncEnabled \c true if vsync is enabled
      */
-    void delay(bool vsyncEnabled);
-
-    /**
-     * \brief Checks whether the frame rate limiter is enabled
-     * \returns \c true if the target frame rate is non-zero.
-     */
-    bool isEnabled() const {
-      return m_targetInterval != NtTimerDuration::zero();
-    }
+    void delay();
 
   private:
 
     using TimePoint = dxvk::high_resolution_clock::time_point;
-
-    using NtTimerDuration = std::chrono::duration<int64_t, std::ratio<1, 10000000>>;
-    using NtQueryTimerResolutionProc = UINT (WINAPI *) (ULONG*, ULONG*, ULONG*);
-    using NtSetTimerResolutionProc = UINT (WINAPI *) (ULONG, BOOL, ULONG*);
-    using NtDelayExecutionProc = UINT (WINAPI *) (BOOL, LARGE_INTEGER*);
+    using TimerDuration = std::chrono::nanoseconds;
 
     dxvk::mutex     m_mutex;
 
-    NtTimerDuration m_targetInterval  = NtTimerDuration::zero();
-    NtTimerDuration m_refreshInterval = NtTimerDuration::zero();
-    NtTimerDuration m_deviation       = NtTimerDuration::zero();
-    TimePoint       m_lastFrame;
+    TimerDuration   m_targetInterval  = TimerDuration::zero();
+    TimePoint       m_nextFrame       = TimePoint();
+    uint32_t        m_maxLatency      = 0;
 
-    bool            m_initialized     = false;
     bool            m_envOverride     = false;
 
-    NtTimerDuration m_sleepGranularity = NtTimerDuration::zero();
-    NtTimerDuration m_sleepThreshold   = NtTimerDuration::zero();
+    uint32_t        m_heuristicFrameCount = 0;
+    TimePoint       m_heuristicFrameTime  = TimePoint();
+    bool            m_heuristicEnable     = false;
 
-    NtDelayExecutionProc NtDelayExecution = nullptr;
-
-    TimePoint sleep(TimePoint t0, NtTimerDuration duration);
-
-    void initialize();
+    bool testRefreshHeuristic(TimerDuration interval, TimePoint now, uint32_t maxLatency);
 
   };
 

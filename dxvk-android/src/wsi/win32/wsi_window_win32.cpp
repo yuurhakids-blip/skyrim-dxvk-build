@@ -1,6 +1,6 @@
-#include "../wsi_window.h"
-#include "../wsi_mode.h"
-#include "../wsi_monitor.h"
+#if defined(DXVK_WSI_WIN32)
+
+#include "wsi_platform_win32.h"
 
 #include "../../util/util_string.h"
 #include "../../util/log/log.h"
@@ -31,7 +31,7 @@ namespace dxvk::wsi {
 
     if (!::GetMonitorInfoW(hMonitor, reinterpret_cast<MONITORINFO*>(&monInfo))) {
       Logger::err("Failed to query monitor info");
-      return E_FAIL;
+      return false;
     }
 
     Logger::info(str::format("Setting display mode: ",
@@ -67,7 +67,7 @@ namespace dxvk::wsi {
   }
 
 
-  static BOOL CALLBACK restoreMonitorDisplayModeCallback(
+  static BOOL CALLBACK restoreDisplayModeCallback(
           HMONITOR                hMonitor,
           HDC                     hDC,
           LPRECT                  pRect,
@@ -95,7 +95,7 @@ namespace dxvk::wsi {
   }
 
 
-  void getWindowSize(
+  void Win32WsiDriver::getWindowSize(
         HWND      hWindow,
         uint32_t* pWidth,
         uint32_t* pHeight) {
@@ -110,18 +110,17 @@ namespace dxvk::wsi {
   }
 
 
-  void resizeWindow(
+  void Win32WsiDriver::resizeWindow(
           HWND             hWindow,
           DxvkWindowState* pState,
-          uint32_t         Width,
-          uint32_t         Height) {
+          uint32_t         width,
+          uint32_t         height) {
     // Adjust window position and size
     RECT newRect = { 0, 0, 0, 0 };
     RECT oldRect = { 0, 0, 0, 0 };
     
     ::GetWindowRect(hWindow, &oldRect);
-    ::MapWindowPoints(HWND_DESKTOP, ::GetParent(hWindow), reinterpret_cast<POINT*>(&oldRect), 1);
-    ::SetRect(&newRect, 0, 0, Width, Height);
+    ::SetRect(&newRect, 0, 0, width, height);
     ::AdjustWindowRectEx(&newRect,
       ::GetWindowLongW(hWindow, GWL_STYLE), FALSE,
       ::GetWindowLongW(hWindow, GWL_EXSTYLE));
@@ -132,11 +131,10 @@ namespace dxvk::wsi {
   }
 
 
-  bool setWindowMode(
+  bool Win32WsiDriver::setWindowMode(
           HMONITOR                hMonitor,
           HWND                    hWindow,
-    const WsiMode*                pMode,
-          bool                    EnteringFullscreen) {
+    const WsiMode&                mode) {
     ::MONITORINFOEXW monInfo;
     monInfo.cbSize = sizeof(monInfo);
 
@@ -148,48 +146,39 @@ namespace dxvk::wsi {
     DEVMODEW devMode = { };
     devMode.dmSize       = sizeof(devMode);
     devMode.dmFields     = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
-    devMode.dmPelsWidth  = pMode->width;
-    devMode.dmPelsHeight = pMode->height;
-    devMode.dmBitsPerPel = pMode->bitsPerPixel;
+    devMode.dmPelsWidth  = mode.width;
+    devMode.dmPelsHeight = mode.height;
+    devMode.dmBitsPerPel = mode.bitsPerPixel;
     
-    if (pMode->refreshRate.numerator != 0)  {
+    if (mode.refreshRate.numerator != 0)  {
       devMode.dmFields |= DM_DISPLAYFREQUENCY;
-      devMode.dmDisplayFrequency = pMode->refreshRate.numerator
-                                 / pMode->refreshRate.denominator;
+      devMode.dmDisplayFrequency = mode.refreshRate.numerator
+                                 / mode.refreshRate.denominator;
     }
     
     Logger::info(str::format("Setting display mode: ",
       devMode.dmPelsWidth, "x", devMode.dmPelsHeight, "@",
       devMode.dmDisplayFrequency));
     
-    bool status = setMonitorDisplayMode(hMonitor, &devMode);
-
-    if (status && !EnteringFullscreen && hWindow != nullptr) {
-      RECT newRect = { };
-      getDesktopCoordinates(hMonitor, &newRect);
-      
-      ::MoveWindow(hWindow, newRect.left, newRect.top,
-          newRect.right - newRect.left, newRect.bottom - newRect.top, TRUE);
-    }
-    
-    return status == DISP_CHANGE_SUCCESSFUL;
+    return setMonitorDisplayMode(hMonitor, &devMode);
   }
 
 
-  bool enterFullscreenMode(
+  bool Win32WsiDriver::enterFullscreenMode(
           HMONITOR         hMonitor,
           HWND             hWindow,
           DxvkWindowState* pState,
-          bool             ModeSwitch) {
+          [[maybe_unused]]
+          bool             modeSwitch) {
     // Find a display mode that matches what we need
-    ::GetWindowRect(hWindow, &pState->rect);
+    ::GetWindowRect(hWindow, &pState->win.rect);
 
     // Change the window flags to remove the decoration etc.
     LONG style   = ::GetWindowLongW(hWindow, GWL_STYLE);
     LONG exstyle = ::GetWindowLongW(hWindow, GWL_EXSTYLE);
     
-    pState->style = style;
-    pState->exstyle = exstyle;
+    pState->win.style = style;
+    pState->win.exstyle = exstyle;
     
     style   &= ~WS_OVERLAPPEDWINDOW;
     exstyle &= ~WS_EX_OVERLAPPEDWINDOW;
@@ -208,45 +197,46 @@ namespace dxvk::wsi {
   }
 
 
-  bool leaveFullscreenMode(
+  bool Win32WsiDriver::leaveFullscreenMode(
           HWND             hWindow,
-          DxvkWindowState* pState) {
+          DxvkWindowState* pState,
+          bool             restoreCoordinates) {
     // Only restore the window style if the application hasn't
     // changed them. This is in line with what native DXGI does.
     LONG curStyle   = ::GetWindowLongW(hWindow, GWL_STYLE)   & ~WS_VISIBLE;
     LONG curExstyle = ::GetWindowLongW(hWindow, GWL_EXSTYLE) & ~WS_EX_TOPMOST;
 
-    if (curStyle   == (pState->style   & ~(WS_VISIBLE    | WS_OVERLAPPEDWINDOW))
-     && curExstyle == (pState->exstyle & ~(WS_EX_TOPMOST | WS_EX_OVERLAPPEDWINDOW))) {
-      ::SetWindowLongW(hWindow, GWL_STYLE,   pState->style);
-      ::SetWindowLongW(hWindow, GWL_EXSTYLE, pState->exstyle);
+    if (curStyle   == (pState->win.style   & ~(WS_VISIBLE    | WS_OVERLAPPEDWINDOW))
+     && curExstyle == (pState->win.exstyle & ~(WS_EX_TOPMOST | WS_EX_OVERLAPPEDWINDOW))) {
+      ::SetWindowLongW(hWindow, GWL_STYLE,   pState->win.style);
+      ::SetWindowLongW(hWindow, GWL_EXSTYLE, pState->win.exstyle);
     }
 
     // Restore window position and apply the style
-    const RECT rect = pState->rect;
+    UINT flags = SWP_FRAMECHANGED | SWP_NOACTIVATE;
+    const RECT rect = pState->win.rect;
+
+    if (!restoreCoordinates)
+      flags |= SWP_NOSIZE | SWP_NOMOVE;
     
-    ::SetWindowPos(hWindow, (pState->exstyle & WS_EX_TOPMOST) ? HWND_TOPMOST : HWND_NOTOPMOST,
-      rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-      SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    ::SetWindowPos(hWindow, (pState->win.exstyle & WS_EX_TOPMOST) ? HWND_TOPMOST : HWND_NOTOPMOST,
+      rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, flags);
 
     return true;
   }
 
 
-  bool restoreDisplayMode(HMONITOR hMonitor) {
-    if (!hMonitor)
-      return false;
-
+  bool Win32WsiDriver::restoreDisplayMode() {
     bool success = true;
     bool result = ::EnumDisplayMonitors(nullptr, nullptr,
-      &restoreMonitorDisplayModeCallback,
+      &restoreDisplayModeCallback,
       reinterpret_cast<LPARAM>(&success));
 
     return result && success;
   }
 
 
-  HMONITOR getWindowMonitor(HWND hWindow) {
+  HMONITOR Win32WsiDriver::getWindowMonitor(HWND hWindow) {
     RECT windowRect = { 0, 0, 0, 0 };
     ::GetWindowRect(hWindow, &windowRect);
     
@@ -259,8 +249,63 @@ namespace dxvk::wsi {
   }
 
 
-  bool isWindow(HWND hWindow) {
+  bool Win32WsiDriver::isWindow(HWND hWindow) {
     return ::IsWindow(hWindow);
   }
 
+
+  bool Win32WsiDriver::isMinimized(HWND hWindow) {
+    return (::GetWindowLongW(hWindow, GWL_STYLE) & WS_MINIMIZE) != 0;
+  }
+
+
+  bool Win32WsiDriver::isOccluded(HWND hWindow) {
+    return ::GetForegroundWindow() != hWindow;
+  }
+
+
+  void Win32WsiDriver::updateFullscreenWindow(
+          HMONITOR hMonitor,
+          HWND     hWindow,
+          bool     forceTopmost) {
+    RECT bounds = { };
+    wsi::getDesktopCoordinates(hMonitor, &bounds);
+
+    // In D3D9, changing display modes re-forces the window
+    // to become top most, whereas in DXGI, it does not.
+    if (forceTopmost) {
+      ::SetWindowPos(hWindow, HWND_TOPMOST,
+        bounds.left, bounds.top,
+        bounds.right - bounds.left, bounds.bottom - bounds.top,
+        SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    } else {
+      ::MoveWindow(hWindow, bounds.left, bounds.top,
+        bounds.right - bounds.left, bounds.bottom - bounds.top, TRUE);
+    }
+  }
+
+
+  VkResult Win32WsiDriver::createSurface(
+          HWND                hWindow,
+          PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
+          VkInstance          instance,
+          VkSurfaceKHR*       pSurface) {
+    HINSTANCE hInstance = reinterpret_cast<HINSTANCE>(
+      GetWindowLongPtr(hWindow, GWLP_HINSTANCE));
+
+    auto pfnVkCreateWin32SurfaceKHR = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
+      pfnVkGetInstanceProcAddr(instance, "vkCreateWin32SurfaceKHR"));
+
+    if (!pfnVkCreateWin32SurfaceKHR)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+
+    VkWin32SurfaceCreateInfoKHR info = { VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
+    info.hinstance  = hInstance;
+    info.hwnd       = hWindow;
+    
+    return (*pfnVkCreateWin32SurfaceKHR)(instance, &info, nullptr, pSurface);
+  }
+
 }
+
+#endif

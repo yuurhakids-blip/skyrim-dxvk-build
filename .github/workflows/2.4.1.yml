@@ -1,0 +1,117 @@
+name: Build DXVK 2.4.1 Android aarch64
+
+on:
+  workflow_dispatch:
+    inputs:
+      dxvk_version:
+        description: 'Versi DXVK'
+        required: false
+        default: '2.4.1'
+        type: string
+      ndk_version:
+        description: 'Versi Android NDK'
+        required: false
+        default: 'r27c'
+        type: string
+      android_api:
+        description: 'Android API level'
+        required: false
+        default: '29'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      DXVK_VERSION: ${{ inputs.dxvk_version || '2.4.1' }}
+      ANDROID_NDK_VERSION: ${{ inputs.ndk_version || 'r27c' }}
+      ANDROID_API: ${{ inputs.android_api || '29' }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang lld \
+            glslang-tools file \
+            python3 curl unzip git ca-certificates
+
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v4
+        with:
+          path: /tmp/android-ndk-${{ env.ANDROID_NDK_VERSION }}
+          key: ndk-${{ env.ANDROID_NDK_VERSION }}-linux-v2
+
+      - name: Download Android NDK
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/android-ndk.zip \
+            "https://dl.google.com/android/repository/android-ndk-${ANDROID_NDK_VERSION}-linux.zip"
+          unzip -q /tmp/android-ndk.zip -d /tmp/
+          rm -f /tmp/android-ndk.zip
+
+      - name: Export NDK path
+        run: |
+          echo "ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Generate HUD shader SPIR-V headers
+        working-directory: ${{ github.workspace }}/dxvk-android
+        run: |
+          for s in hud_text_vert.vert hud_text_frag.frag hud_graph_vert.vert hud_graph_frag.frag; do
+            base="${s%.*}"
+            glslangValidator -V --quiet --vn "$base" "src/dxvk/hud/shaders/$s" -o "generated/$base.h"
+          done
+          for f in generated/hud_text_vert.h generated/hud_text_frag.h generated/hud_graph_vert.h generated/hud_graph_frag.h; do
+            grep -q "0x07230203" "$f" || { echo "ERROR: invalid SPIR-V header $f"; exit 1; }
+          done
+
+      - name: Build DXVK 2.4.1 for Android
+        working-directory: ${{ github.workspace }}
+        run: |
+          export ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}
+          export PATH="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          mkdir -p build-android
+          cd build-android
+          cmake .. \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-${ANDROID_API} \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-fPIC" \
+            -DCMAKE_CXX_FLAGS="-fPIC -std=c++17"
+          cmake --build . --target dxvk_d3d9 -j$(nproc)
+
+      - name: Find and stage built library
+        run: |
+          DXVK_LIB=$(find "${{ github.workspace }}" -name "libdxvk_d3d9.so" -o -name "dxvk_d3d9.so" | head -1)
+          if [ -z "$DXVK_LIB" ]; then
+            echo "ERROR: libdxvk_d3d9.so not found!"
+            find "${{ github.workspace }}" -name "*.so" || true
+            exit 1
+          fi
+          echo "Found library at: $DXVK_LIB"
+          mkdir -p "${GITHUB_WORKSPACE}/artifacts"
+          cp "$DXVK_LIB" "${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
+
+      - name: Verify exported symbols
+        run: |
+          NM="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          LIB="${GITHUB_WORKSPACE}/artifacts/libdxvk_d3d9.so"
+          echo "=== Exported symbols ==="
+          "$NM" -D --defined-only "$LIB" | grep -E "Direct3DCreate9|dxvk_set|dxvk_native" || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libdxvk_d3d9-android-aarch64-2.4.1
+          path: artifacts/libdxvk_d3d9.so
+          retention-days: 7

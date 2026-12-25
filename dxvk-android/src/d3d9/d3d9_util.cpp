@@ -1,5 +1,7 @@
 #include "d3d9_util.h"
 
+#include "../util/util_win32_compat.h"
+
 namespace dxvk {
 
   typedef HRESULT (STDMETHODCALLTYPE *D3DXDisassembleShader) (
@@ -97,14 +99,14 @@ namespace dxvk {
   }
 
 
-  VkFormatFeatureFlags GetImageFormatFeatures(DWORD Usage) {
-    VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+  VkFormatFeatureFlags2 GetImageFormatFeatures(DWORD Usage) {
+    VkFormatFeatureFlags2 features = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
 
     if (Usage & D3DUSAGE_DEPTHSTENCIL)
-      features |= VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+      features |= VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT;
 
     if (Usage & D3DUSAGE_RENDERTARGET)
-      features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+      features |= VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT;
 
     return features;
   }
@@ -416,6 +418,17 @@ namespace dxvk {
         || Format == D3D9Format::DF16
         || Format == D3D9Format::DF24
         || Format == D3D9Format::INTZ;
+  }
+
+  bool IsDepthStencilFormat(D3D9Format Format) {
+    return IsDepthFormat(Format) || Format == D3D9Format::S8_LOCKABLE;
+  }
+
+  bool IsLockableDepthStencilFormat(D3D9Format Format) {
+    return Format == D3D9Format::S8_LOCKABLE
+        || Format == D3D9Format::D16_LOCKABLE
+        || Format == D3D9Format::D32_LOCKABLE
+        || Format == D3D9Format::D32F_LOCKABLE;
   }
 
 }

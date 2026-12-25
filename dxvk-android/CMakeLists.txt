@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(dxvk_d3d9)
 
-# DXVK 1.10.3 Android build - patched for mobile GPUs
+# DXVK 2.4.1 Android build - patched for mobile GPUs
 add_library(dxvk_d3d9 SHARED
     src/d3d9/d3d9_adapter.cpp
     src/d3d9/d3d9_annotation.cpp
@@ -75,17 +75,14 @@ add_library(dxvk_d3d9 SHARED
     src/dxvk/dxvk_meta_pack.cpp
     src/dxvk/dxvk_meta_resolve.cpp
     src/dxvk/dxvk_options.cpp
-    src/dxvk/dxvk_pipecache.cpp
     src/dxvk/dxvk_pipelayout.cpp
     src/dxvk/dxvk_pipemanager.cpp
     src/dxvk/dxvk_queue.cpp
-    src/dxvk/dxvk_renderpass.cpp
     src/dxvk/dxvk_resource.cpp
     src/dxvk/dxvk_sampler.cpp
     src/dxvk/dxvk_shader.cpp
     src/dxvk/dxvk_shader_key.cpp
     src/dxvk/dxvk_signal.cpp
-    src/dxvk/dxvk_spec_const.cpp
     src/dxvk/dxvk_staging.cpp
     src/dxvk/dxvk_state_cache.cpp
     src/dxvk/dxvk_stats.cpp
@@ -111,7 +108,6 @@ add_library(dxvk_d3d9 SHARED
     src/util/util_gdi.cpp
     src/util/util_luid.cpp
     src/util/util_matrix.cpp
-    src/util/util_monitor.cpp
     src/util/util_shared_res.cpp
     src/util/util_string.cpp
     src/util/android_stubs.cpp
@@ -123,6 +119,7 @@ add_library(dxvk_d3d9 SHARED
     src/vulkan/vulkan_presenter.cpp
     src/wsi/sdl2/wsi_mode_sdl2.cpp
     src/wsi/sdl2/wsi_monitor_sdl2.cpp
+    src/wsi/sdl2/wsi_platform_sdl2.cpp
     src/wsi/sdl2/wsi_presenter_sdl2.cpp
     src/wsi/sdl2/wsi_window_sdl2.cpp
     src/wsi/sdl2/wsi_native_surface.cpp)
@@ -132,7 +129,7 @@ target_include_directories(dxvk_d3d9 PRIVATE
 target_include_directories(dxvk_d3d9 PUBLIC include/native/directx include/native/windows include/native)
 target_compile_definitions(dxvk_d3d9 PRIVATE NOMINMAX _WIN32_WINNT=0xa00 DXVK_NATIVE
     DXVK_WSI_SDL2 DXVK_PLATFORM_LINUX _FILE_OFFSET_BITS=64)
-# Match GitHub Actions workflow 1.10.3.yml build flags:
+# Match GitHub Actions workflow 2.4.1.yml build flags:
 # -fPIC: required for Android shared libraries (without it, dlopen fails → GLES fallback)
 # -O3: target options apply AFTER CMAKE_CXX_FLAGS_RELEASE, so -O2 here would
 #      override the Release -O3; set explicitly.

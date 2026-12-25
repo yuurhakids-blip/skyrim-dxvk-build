@@ -9,10 +9,65 @@ namespace dxvk {
     using storage = std::aligned_storage_t<sizeof(T), alignof(T)>;
   public:
 
+    constexpr static size_t MinCapacity = N;
+
     small_vector() { }
 
-    small_vector             (const small_vector&) = delete;
-    small_vector& operator = (const small_vector&) = delete;
+    small_vector(const small_vector& other) {
+      reserve(other.m_size);
+      for (size_t i = 0; i < other.m_size; i++) {
+        *ptr(i) = *other.ptr(i);
+      }
+      m_size = other.m_size;
+    };
+
+    small_vector& operator = (const small_vector& other) {
+      for (size_t i = 0; i < m_size; i++)
+        ptr(i)->~T();
+
+      reserve(other.m_size);
+      for (size_t i = 0; i < other.m_size; i++) {
+        *ptr(i) = *other.ptr(i);
+      }
+      m_size = other.m_size;
+    };
+
+    small_vector(small_vector&& other) {
+      if (other.m_size <= N) {
+        for (size_t i = 0; i < other.m_size; i++) {
+          new (&u.m_data[i]) T(std::move(*other.ptr(i)));
+        }
+      } else {
+        u.m_ptr = other.u.m_ptr;
+        m_capacity = other.m_capacity;
+        other.u.m_ptr = nullptr;
+        other.m_capacity = N;
+      }
+      m_size = other.m_size;
+      other.m_size = 0;
+    }
+
+    small_vector& operator = (small_vector&& other) {
+      for (size_t i = 0; i < m_size; i++)
+        ptr(i)->~T();
+
+      if (m_capacity > N)
+        delete[] u.m_ptr;
+
+      if (other.m_size <= N) {
+        m_capacity = N;
+        for (size_t i = 0; i < other.m_size; i++) {
+          new (&u.m_data[i]) T(std::move(*other.ptr(i)));
+        }
+      } else {
+        u.m_ptr = other.u.m_ptr;
+        m_capacity = other.m_capacity;
+        other.u.m_ptr = nullptr;
+        other.m_capacity = N;
+      }
+      m_size = other.m_size;
+      other.m_size = 0;
+    }
 
     ~small_vector() {
       for (size_t i = 0; i < m_size; i++)
@@ -21,7 +76,7 @@ namespace dxvk {
       if (m_capacity > N)
         delete[] u.m_ptr;
     }
-    
+
     size_t size() const {
       return m_size;
     }
@@ -41,7 +96,7 @@ namespace dxvk {
 
       if (m_capacity > N)
         delete[] u.m_ptr;
-      
+
       m_capacity = n;
       u.m_ptr = data;
     }
@@ -54,9 +109,11 @@ namespace dxvk {
 
       for (size_t i = n; i < m_size; i++)
         ptr(i)->~T();
-      
+
       for (size_t i = m_size; i < n; i++)
         new (ptr(i)) T();
+
+      m_size = n;
     }
 
     void push_back(const T& object) {
@@ -88,6 +145,17 @@ namespace dxvk {
       ptr(--m_size)->~T();
     }
 
+    void clear() {
+      for (size_t i = 0; i < m_size; i++)
+        ptr(i)->~T();
+
+      m_size = 0;
+    }
+
+    bool empty() const {
+      return m_size == 0;
+    }
+
           T& operator [] (size_t idx)       { return *ptr(idx); }
     const T& operator [] (size_t idx) const { return *ptr(idx); }
 
@@ -104,7 +172,7 @@ namespace dxvk {
 
     union {
       storage* m_ptr;
-      storage  m_data[sizeof(T) * N];
+      storage  m_data[N];
     } u;
 
     size_t pick_capacity(size_t n) {

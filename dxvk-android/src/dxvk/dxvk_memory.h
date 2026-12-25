@@ -34,12 +34,9 @@ namespace dxvk {
     DxvkSharedHandleMode mode = DxvkSharedHandleMode::None;
     VkExternalMemoryHandleTypeFlagBits type   = VK_EXTERNAL_MEMORY_HANDLE_TYPE_FLAG_BITS_MAX_ENUM;
     union {
-#ifdef _WIN32
-      HANDLE                             handle = INVALID_HANDLE_VALUE;
-#else
-      // Placeholder for other handle types, such as FD
-      void *dummy;
-#endif
+      // When we want to implement this on non-Windows platforms,
+      // we could add a `int fd` here, etc.
+      HANDLE handle = INVALID_HANDLE_VALUE;
     };
   };
 
@@ -52,6 +49,7 @@ namespace dxvk {
    * be persistently mapped.
    */
   struct DxvkDeviceMemory {
+    VkBuffer              buffer     = VK_NULL_HANDLE;
     VkDeviceMemory        memHandle  = VK_NULL_HANDLE;
     void*                 memPointer = nullptr;
     VkDeviceSize          memSize    = 0;
@@ -69,7 +67,6 @@ namespace dxvk {
   struct DxvkMemoryHeap {
     VkMemoryHeap      properties;
     DxvkMemoryStats   stats;
-    VkDeviceSize      budget;
   };
 
 
@@ -86,6 +83,9 @@ namespace dxvk {
 
     VkMemoryType      memType;
     uint32_t          memTypeId;
+
+    VkDeviceSize      chunkSize;
+    VkBufferUsageFlags bufferUsage;
 
     std::vector<Rc<DxvkMemoryChunk>> chunks;
   };
@@ -106,6 +106,7 @@ namespace dxvk {
       DxvkMemoryAllocator*  alloc,
       DxvkMemoryChunk*      chunk,
       DxvkMemoryType*       type,
+      VkBuffer              buffer,
       VkDeviceMemory        memory,
       VkDeviceSize          offset,
       VkDeviceSize          length,
@@ -125,6 +126,16 @@ namespace dxvk {
       return m_memory;
     }
     
+    /**
+     * \brief Buffer object
+     *
+     * Global buffer covering the entire memory allocation.
+     * \returns Buffer object
+     */
+    VkBuffer buffer() const {
+      return m_buffer;
+    }
+
     /**
      * \brief Offset into device memory
      * 
@@ -161,15 +172,24 @@ namespace dxvk {
      * \returns \c true if this slice points to actual device
      *          memory, and \c false if it is undefined.
      */
-    operator bool () const {
+    explicit operator bool () const {
       return m_memory != VK_NULL_HANDLE;
     }
-    
+
+    /**
+     * \brief Queries global buffer usage flags
+     * \returns Global buffer usage flags, if any
+     */
+    VkBufferUsageFlags getBufferUsage() const {
+      return m_buffer ? m_type->bufferUsage : 0u;
+    }
+
   private:
     
     DxvkMemoryAllocator*  m_alloc  = nullptr;
     DxvkMemoryChunk*      m_chunk  = nullptr;
     DxvkMemoryType*       m_type   = nullptr;
+    VkBuffer              m_buffer = VK_NULL_HANDLE;
     VkDeviceMemory        m_memory = VK_NULL_HANDLE;
     VkDeviceSize          m_offset = 0;
     VkDeviceSize          m_length = 0;
@@ -214,6 +234,14 @@ namespace dxvk {
             DxvkMemoryFlags       m_hints);
     
     ~DxvkMemoryChunk();
+
+    /**
+     * \brief Queries chunk size
+     * \returns Chunk size
+     */
+    VkDeviceSize size() const {
+      return m_memory.memSize;
+    }
 
     /**
      * \brief Allocates memory from the chunk
@@ -274,8 +302,29 @@ namespace dxvk {
     bool checkHints(DxvkMemoryFlags hints) const;
     
   };
-  
-  
+
+
+  /**
+   * \brief Memory requirement info
+   */
+  struct DxvkMemoryRequirements {
+    VkImageTiling                 tiling;
+    VkMemoryDedicatedRequirements dedicated;
+    VkMemoryRequirements2         core;
+  };
+
+
+  /**
+   * \brief Memory allocation info
+   */
+  struct DxvkMemoryProperties {
+    VkExportMemoryAllocateInfo    sharedExport;
+    VkImportMemoryWin32HandleInfoKHR sharedImportWin32;
+    VkMemoryDedicatedAllocateInfo dedicated;
+    VkMemoryPropertyFlags         flags;
+  };
+
+
   /**
    * \brief Memory allocator
    * 
@@ -287,38 +336,33 @@ namespace dxvk {
     friend class DxvkMemoryChunk;
 
     constexpr static VkDeviceSize SmallAllocationThreshold = 256 << 10;
+
+    constexpr static VkDeviceSize MinChunkSize =   4ull << 20;
+    constexpr static VkDeviceSize MaxChunkSize = 256ull << 20;
   public:
     
-    DxvkMemoryAllocator(const DxvkDevice* device);
+    DxvkMemoryAllocator(DxvkDevice* device);
     ~DxvkMemoryAllocator();
     
     /**
-     * \brief Buffer-image granularity
-     * 
-     * The granularity between linear and non-linear
-     * resources in adjacent memory locations. See
-     * section 11.6 of the Vulkan spec for details.
-     * \returns Buffer-image granularity
+     * \brief Memory type mask for sparse resources
+     * \returns Sparse resource memory types
      */
-    VkDeviceSize bufferImageGranularity() const {
-      return m_devProps.limits.bufferImageGranularity;
+    uint32_t getSparseMemoryTypes() const {
+      return m_sparseMemoryTypes;
     }
-    
+
     /**
      * \brief Allocates device memory
      * 
      * \param [in] req Memory requirements
-     * \param [in] dedAllocReq Dedicated allocation requirements
-     * \param [in] dedAllocInfo Dedicated allocation info
-     * \param [in] flags Memory type flags
+     * \param [in] info Memory properties
      * \param [in] hints Memory hints
      * \returns Allocated memory slice
      */
     DxvkMemory alloc(
-      const VkMemoryRequirements*             req,
-      const VkMemoryDedicatedRequirements&    dedAllocReq,
-      const VkMemoryDedicatedAllocateInfo&    dedAllocInfo,
-            VkMemoryPropertyFlags             flags,
+            DxvkMemoryRequirements            req,
+            DxvkMemoryProperties              info,
             DxvkMemoryFlags                   hints);
     
     /**
@@ -333,37 +377,58 @@ namespace dxvk {
       return m_memHeaps[heap].stats;
     }
     
+    /**
+     * \brief Queries buffer memory requirements
+     *
+     * Can be used to get memory requirements without having
+     * to create a buffer object first.
+     * \param [in] createInfo Buffer create info
+     * \param [in,out] memoryRequirements Memory requirements
+     */
+    bool getBufferMemoryRequirements(
+      const VkBufferCreateInfo&     createInfo,
+            VkMemoryRequirements2&  memoryRequirements) const;
+
+    /**
+     * \brief Queries image memory requirements
+     *
+     * Can be used to get memory requirements without having
+     * to create an image object first.
+     * \param [in] createInfo Image create info
+     * \param [in,out] memoryRequirements Memory requirements
+     */
+    bool getImageMemoryRequirements(
+      const VkImageCreateInfo&      createInfo,
+            VkMemoryRequirements2&  memoryRequirements) const;
+
   private:
 
-    const Rc<vk::DeviceFn>                 m_vkd;
-    const DxvkDevice*                      m_device;
-    const VkPhysicalDeviceProperties       m_devProps;
-    const VkPhysicalDeviceMemoryProperties m_memProps;
+    DxvkDevice*                                     m_device;
+    VkPhysicalDeviceMemoryProperties                m_memProps;
     
     dxvk::mutex                                     m_mutex;
-    std::array<DxvkMemoryHeap, VK_MAX_MEMORY_HEAPS> m_memHeaps;
-    std::array<DxvkMemoryType, VK_MAX_MEMORY_TYPES> m_memTypes;
+    std::array<DxvkMemoryHeap, VK_MAX_MEMORY_HEAPS> m_memHeaps = { };
+    std::array<DxvkMemoryType, VK_MAX_MEMORY_TYPES> m_memTypes = { };
+
+    uint32_t m_sparseMemoryTypes = 0u;
 
     DxvkMemory tryAlloc(
-      const VkMemoryRequirements*             req,
-      const VkMemoryDedicatedAllocateInfo*    dedAllocInfo,
-            VkMemoryPropertyFlags             flags,
+      const DxvkMemoryRequirements&           req,
+      const DxvkMemoryProperties&             info,
             DxvkMemoryFlags                   hints);
     
     DxvkMemory tryAllocFromType(
             DxvkMemoryType*                   type,
-            VkMemoryPropertyFlags             flags,
             VkDeviceSize                      size,
             VkDeviceSize                      align,
-            DxvkMemoryFlags                   hints,
-      const VkMemoryDedicatedAllocateInfo*    dedAllocInfo);
+      const DxvkMemoryProperties&             info,
+            DxvkMemoryFlags                   hints);
     
     DxvkDeviceMemory tryAllocDeviceMemory(
             DxvkMemoryType*                   type,
-            VkMemoryPropertyFlags             flags,
             VkDeviceSize                      size,
-            DxvkMemoryFlags                   hints,
-      const VkMemoryDedicatedAllocateInfo*    dedAllocInfo);
+            DxvkMemoryProperties              info,
+            DxvkMemoryFlags                   hints);
     
     void free(
       const DxvkMemory&           memory);
@@ -380,7 +445,13 @@ namespace dxvk {
     
     VkDeviceSize pickChunkSize(
             uint32_t              memTypeId,
+            VkDeviceSize          requiredSize,
             DxvkMemoryFlags       hints) const;
+
+    void adjustChunkSize(
+            uint32_t              memTypeId,
+            VkDeviceSize          allocatedSize,
+            DxvkMemoryFlags       hints);
 
     bool shouldFreeChunk(
       const DxvkMemoryType*       type,
@@ -392,6 +463,16 @@ namespace dxvk {
 
     void freeEmptyChunks(
       const DxvkMemoryHeap*       heap);
+
+    uint32_t determineSparseMemoryTypes(
+            DxvkDevice*           device) const;
+
+    void determineBufferUsageFlagsPerMemoryType();
+
+    void logMemoryError(
+      const VkMemoryRequirements& req) const;
+
+    void logMemoryStats() const;
 
   };
   

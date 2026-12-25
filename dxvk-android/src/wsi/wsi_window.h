@@ -1,13 +1,10 @@
 #pragma once
 
-// The windows.h will define HWND/HMONITOR
-// to be types that it wants for the wsi we are compiling against.
-// ie. HWND     = their own window data ptr (eg. SDL_Window)
-//     HMONTIOR = their own monitor data ptr/a display index
-
 #include <windows.h>
 
-#include "wsi_mode.h"
+#include "wsi_monitor.h"
+
+#include "../vulkan/vulkan_loader.h"
 
 namespace dxvk::wsi {
 
@@ -15,10 +12,18 @@ namespace dxvk::wsi {
     * \brief Impl-dependent state
     */
   struct DxvkWindowState {
-#ifdef DXVK_WSI_WIN32
-    LONG style   = 0;
-    LONG exstyle = 0;
-    RECT rect    = { 0, 0, 0, 0 };
+#if defined(DXVK_WSI_WIN32)
+    struct {
+      LONG style   = 0;
+      LONG exstyle = 0;
+      RECT rect    = { 0, 0, 0, 0 };
+    } win;
+#endif
+#if defined(DXVK_WSI_SDL2)
+    // Nothing to store
+#endif
+#if defined(DXVK_WSI_GLFW)
+    // Nothing to store
 #endif
   };
 
@@ -39,44 +44,43 @@ namespace dxvk::wsi {
     * 
     * \param [in] hWindow The window
     * \param [in] pState The swapchain's window state
-    * \param [in] Width The new width
-    * \param [in] Height The new height
+    * \param [in] width The new width
+    * \param [in] height The new height
     */
   void resizeWindow(
           HWND             hWindow,
           DxvkWindowState* pState,
-          uint32_t         Width,
-          uint32_t         Height);
+          uint32_t         width,
+          uint32_t         weight);
 
   /**
     * \brief Sets the display mode for a window/monitor
     * 
     * \param [in] hMonitor The monitor
-    * \param [in] hWindow The window
-    * \param [in] pMode The mode
-    * \param [in] EnteringFullscreen Are we entering fullscreen?
+    * \param [in] hWindow The window (may be unused on some platforms)
+    * \param [in] mode The mode
     * \returns \c true on success, \c false on failure
     */
   bool setWindowMode(
           HMONITOR         hMonitor,
           HWND             hWindow,
-    const WsiMode*         pMode,
-          bool             EnteringFullscreen);
+    const WsiMode&         mode);
 
   /**
     * \brief Enter fullscreen mode for a window & monitor
     * 
     * \param [in] hMonitor The monitor
-    * \param [in] hWindow The window
+    * \param [in] hWindow The window (may be unused on some platforms)
     * \param [in] pState The swapchain's window state
-    * \param [in] ModeSwitch Whether mode switching is allowed
+    * \param [in] modeSwitch Whether mode switching is allowed
     * \returns \c true on success, \c false on failure
     */
   bool enterFullscreenMode(
           HMONITOR         hMonitor,
           HWND             hWindow,
           DxvkWindowState* pState,
-          bool             ModeSwitch);
+          [[maybe_unused]]
+          bool             modeSwitch);
 
   /**
     * \brief Exit fullscreen mode for a window
@@ -87,15 +91,15 @@ namespace dxvk::wsi {
     */
   bool leaveFullscreenMode(
           HWND             hWindow,
-          DxvkWindowState* pState);
+          DxvkWindowState* pState,
+          bool             restoreCoordinates);
 
   /**
     * \brief Restores the display mode if necessary
     * 
-    * \param [in] hMonitor The monitor to restore the mode of
     * \returns \c true on success, \c false on failure
     */
-  bool restoreDisplayMode(HMONITOR hMonitor);
+  bool restoreDisplayMode();
 
   /**
     * \brief The monitor a window is on
@@ -112,4 +116,47 @@ namespace dxvk::wsi {
     * \returns Is it a window?
     */
   bool isWindow(HWND hWindow);
+
+  /**
+    * \brief Is window minimized?
+    *
+    * \param [in] hWindow The window
+    * \returns Is window minimized?
+    */
+  bool isMinimized(HWND hWindow);
+
+  /**
+    * \brief Is window occluded?
+    *
+    * \param [in] hWindow The window
+    * \returns Is window occluded?
+    */
+  bool isOccluded(HWND hWindow);
+
+  /**
+    * \brief Update a fullscreen window's position/size
+    *
+    * \param [in] hMonitor The monitor
+    * \param [in] hWindow The window
+    * \param [in] forceTopmost Whether to force the window to become topmost again (D3D9 behaviour)
+    */
+  void updateFullscreenWindow(
+          HMONITOR hMonitor,
+          HWND     hWindow,
+          bool     forceTopmost);
+
+  /**
+    * \brief Create a surface for a window
+    * 
+    * \param [in] hWindow The window
+    * \param [in] pfnVkGetInstanceProcAddr \c vkGetInstanceProcAddr pointer
+    * \param [in] instance Vulkan instance
+    * \param [out] pSurface The surface
+    */
+  VkResult createSurface(
+          HWND                hWindow,
+          PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
+          VkInstance          instance,
+          VkSurfaceKHR*       pSurface);
+
 }

@@ -21,10 +21,12 @@ namespace dxvk::sync {
   void spin(uint32_t spinCount, const Fn& fn) {
     while (unlikely(!fn())) {
       for (uint32_t i = 1; i < spinCount; i++) {
-        #if defined(__x86_64__) || defined(__i386__)
+        #if defined(DXVK_ARCH_X86)
         _mm_pause();
-        #elif defined(__aarch64__)
-        __asm__ volatile ("yield" ::: "memory");
+        #elif defined(DXVK_ARCH_ARM64)
+        __asm__ __volatile__ ("yield");
+        #else
+        #error "Pause/Yield not implemented for this architecture."
         #endif
         if (fn())
           return;
