@@ -117,8 +117,6 @@ add_library(dxvk_d3d9 SHARED
     src/vulkan/vulkan_loader.cpp
     src/vulkan/vulkan_names.cpp
     src/vulkan/vulkan_presenter.cpp
-    src/wsi/sdl2/wsi_mode_sdl2.cpp
-    src/wsi/sdl2/wsi_monitor_sdl2.cpp
     src/wsi/sdl2/wsi_platform_sdl2.cpp
     src/wsi/sdl2/wsi_presenter_sdl2.cpp
     src/wsi/sdl2/wsi_window_sdl2.cpp
