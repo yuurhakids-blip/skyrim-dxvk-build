@@ -106,12 +106,12 @@ namespace dxvk::wsi {
     if (SDL_GetDisplayBounds(displayId, &bounds) != 0)
       return false;
     pRect->left   = bounds.x;
-    pRect->top    = y;
+    pRect->top    = bounds.y;
     SDL_DisplayMode mode;
     if (SDL_GetCurrentDisplayMode(displayId, &mode) != 0)
       return false;
-    pRect->right  = x + static_cast<LONG>(mode.w);
-    pRect->bottom = y + static_cast<LONG>(mode.h);
+    pRect->right  = bounds.x + static_cast<LONG>(mode.w);
+    pRect->bottom = bounds.y + static_cast<LONG>(mode.h);
     return true;
   }
 
