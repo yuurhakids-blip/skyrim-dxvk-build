@@ -135,7 +135,6 @@ add_library(dxvk_d3d9 SHARED
     src/util/sync/sync_recursive.cpp
     src/vulkan/vulkan_loader.cpp
     src/vulkan/vulkan_names.cpp
-    src/wsi/wsi_edid.cpp
     src/wsi/wsi_platform.cpp
     src/wsi/sdl2/wsi_platform_sdl2.cpp
     src/wsi/sdl2/wsi_native_surface.cpp)
