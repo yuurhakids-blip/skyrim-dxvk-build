@@ -62,6 +62,15 @@ jobs:
         run: |
           echo "ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
 
+      - name: Generate HUD shader SPIR-V headers
+        working-directory: ${{ github.workspace }}/dxvk-android
+        run: |
+          mkdir -p generated
+          for s in hud_line_vert.vert hud_line_frag.frag hud_text_vert.vert hud_text_frag.frag; do
+            base="${s%.*}"
+            glslangValidator -V --quiet --vn "$base" "src/dxvk/hud/shaders/$s" -o "generated/$base.h"
+          done
+
       - name: Build SDL2 + DXVK for Android
         working-directory: ${{ github.workspace }}
         run: |
