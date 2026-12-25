@@ -33,7 +33,9 @@ namespace dxvk::vk {
   
   
   InstanceLoader::InstanceLoader(bool owned, VkInstance instance)
-  : m_instance(instance), m_owned(owned) { }
+  : m_getInstanceProcAddr(reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+      dxvk::vk::GetInstanceProcAddr(nullptr, "vkGetInstanceProcAddr"))),
+    m_instance(instance), m_owned(owned) { }
   
   
   PFN_vkVoidFunction InstanceLoader::sym(const char* name) const {
