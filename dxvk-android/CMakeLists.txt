@@ -91,7 +91,6 @@ add_library(dxvk_d3d9 SHARED
     src/dxvk/dxvk_meta_resolve.cpp
     src/dxvk/dxvk_options.cpp
     src/dxvk/dxvk_presenter.cpp
-    src/dxvk/dxvk_platform_exts.cpp
     src/dxvk/dxvk_pipelayout.cpp
     src/dxvk/dxvk_sparse.cpp
     src/dxvk/dxvk_pipemanager.cpp
