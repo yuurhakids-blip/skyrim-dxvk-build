@@ -33,6 +33,8 @@ add_library(dxvk_d3d9 SHARED
     src/d3d9/d3d9_util.cpp
     src/d3d9/d3d9_vertex_declaration.cpp
     src/d3d9/d3d9_volume.cpp
+    src/d3d9/d3d9_mem.cpp
+    src/d3d9/d3d9_window.cpp
     src/dxso/dxso_analysis.cpp
     src/dxso/dxso_code.cpp
     src/dxso/dxso_common.cpp
@@ -46,6 +48,29 @@ add_library(dxvk_d3d9 SHARED
     src/dxso/dxso_reader.cpp
     src/dxso/dxso_tables.cpp
     src/dxso/dxso_util.cpp
+    src/dxbc/dxbc_analysis.cpp
+    src/dxbc/dxbc_chunk_isgn.cpp
+    src/dxbc/dxbc_chunk_shex.cpp
+    src/dxbc/dxbc_common.cpp
+    src/dxbc/dxbc_compiler.cpp
+    src/dxbc/dxbc_decoder.cpp
+    src/dxbc/dxbc_defs.cpp
+    src/dxbc/dxbc_header.cpp
+    src/dxbc/dxbc_module.cpp
+    src/dxbc/dxbc_names.cpp
+    src/dxbc/dxbc_options.cpp
+    src/dxbc/dxbc_reader.cpp
+    src/dxbc/dxbc_util.cpp
+    src/dxgi/dxgi_adapter.cpp
+    src/dxgi/dxgi_enums.cpp
+    src/dxgi/dxgi_factory.cpp
+    src/dxgi/dxgi_format.cpp
+    src/dxgi/dxgi_main.cpp
+    src/dxgi/dxgi_monitor.cpp
+    src/dxgi/dxgi_options.cpp
+    src/dxgi/dxgi_output.cpp
+    src/dxgi/dxgi_surface.cpp
+    src/dxgi/dxgi_swapchain.cpp
     src/dxvk/dxvk_adapter.cpp
     src/dxvk/dxvk_barrier.cpp
     src/dxvk/dxvk_buffer.cpp
@@ -75,7 +100,10 @@ add_library(dxvk_d3d9 SHARED
     src/dxvk/dxvk_meta_pack.cpp
     src/dxvk/dxvk_meta_resolve.cpp
     src/dxvk/dxvk_options.cpp
+    src/dxvk/dxvk_presenter.cpp
+    src/dxvk/dxvk_platform_exts.cpp
     src/dxvk/dxvk_pipelayout.cpp
+    src/dxvk/dxvk_sparse.cpp
     src/dxvk/dxvk_pipemanager.cpp
     src/dxvk/dxvk_queue.cpp
     src/dxvk/dxvk_resource.cpp
@@ -103,6 +131,7 @@ add_library(dxvk_d3d9 SHARED
     src/util/log/log.cpp
     src/util/log/log_debug.cpp
     src/util/thread.cpp
+    src/util/util_sleep.cpp
     src/util/util_env.cpp
     src/util/util_fps_limiter.cpp
     src/util/util_gdi.cpp
@@ -116,6 +145,8 @@ add_library(dxvk_d3d9 SHARED
     src/util/sync/sync_recursive.cpp
     src/vulkan/vulkan_loader.cpp
     src/vulkan/vulkan_names.cpp
+    src/wsi/wsi_edid.cpp
+    src/wsi/wsi_platform.cpp
     src/wsi/sdl2/wsi_platform_sdl2.cpp
     src/wsi/sdl2/wsi_native_surface.cpp)
 target_include_directories(dxvk_d3d9 PRIVATE
