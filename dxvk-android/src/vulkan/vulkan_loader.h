@@ -437,6 +437,10 @@ namespace dxvk::vk {
 
     // Core Vulkan functions missing from DeviceFn
     VULKAN_FN(vkResetQueryPool);
+
+    #ifdef VK_EXT_shader_module_identifier
+    VULKAN_FN(vkGetShaderModuleCreateInfoIdentifierEXT);
+    #endif
   };
   
 }
