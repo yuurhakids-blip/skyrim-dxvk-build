@@ -501,7 +501,7 @@ namespace dxvk {
     if (vr != VK_SUCCESS)
       throw DxvkError("DxvkAdapter: Failed to create device");
     
-    Rc<vk::DeviceFn> vkd = new vk::DeviceFn(m_vki, true, device);
+    Rc<vk::DeviceFn> vkd = new vk::DeviceFn(m_vki.ptr(), true, device);
 
     DxvkDeviceQueueSet queues = { };
     queues.graphics = getDeviceQueue(vkd, queueFamilies.graphics, 0);
@@ -643,7 +643,7 @@ namespace dxvk {
     this->logFeatures(enabledFeatures);
 
     // Create device loader
-    Rc<vk::DeviceFn> vkd = new vk::DeviceFn(m_vki, false, args.device);
+    Rc<vk::DeviceFn> vkd = new vk::DeviceFn(m_vki.ptr(), false, args.device);
 
     // We only support one queue when importing devices, and no sparse.
     DxvkDeviceQueueSet queues = { };
