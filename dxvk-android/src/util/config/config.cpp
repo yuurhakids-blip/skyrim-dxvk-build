@@ -666,7 +666,9 @@ namespace dxvk {
       while (n < e)
         key << line[n++];
       
-      ctx.active = key.str() == env::getExeName();
+      /* On Android all apps run under app_process64, so exe-name section
+       * matching never works.  Apply options from every section. */
+      ctx.active = true;
     } else {
       while (n < line.size() && isValidKeyChar(line[n]))
         key << line[n++];
