@@ -66,8 +66,8 @@ namespace dxvk::vk {
   }
   
   
-  DeviceFn::DeviceFn(bool owned, VkInstance instance, VkDevice device)
-  : DeviceLoader(owned, instance, device) { }
+  DeviceFn::DeviceFn(InstanceFn* vki, bool owned, VkDevice device)
+  : DeviceLoader(owned, vki->instance(), device) { }
   DeviceFn::~DeviceFn() {
     if (m_owned)
       this->vkDestroyDevice(m_device, nullptr);
