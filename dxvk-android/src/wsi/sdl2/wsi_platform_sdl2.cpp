@@ -310,8 +310,8 @@ namespace dxvk::wsi {
     // driver lives in libadrenotools' isolated namespace. SDL would call
     // the wrong libvulkan → surface creation silently fails → blackscreen.
     // Instead, get the ANativeWindow* via SDL_GetWindowWMInfo (exported by
-    // libSDL2.so at runtime) and call vkCreateAndroidSurfaceKHR through
-    // DXVK's own instance proc addr (same approach as DXVK 1.10.3's
+    // libSDL2.so) and call vkCreateAndroidSurfaceKHR through DXVK's own
+    // instance proc addr (same approach as DXVK 1.10.3's
     // wsi_presenter_sdl2.cpp).
 
     auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
@@ -326,8 +326,22 @@ namespace dxvk::wsi {
       return create(instance, &createInfo, nullptr, pSurface);
     }
 
-    // 2. Fallback: SDL_GetWindowWMInfo to get ANativeWindow* directly.
-    //    Same approach as DXVK 1.10.3's wsi_presenter_sdl2.cpp.
+    // 2. Fallback: SDL_GetWindowWMInfo on hWindow (same as DXVK 1.10.3's
+    //    fromHwnd(hWindow) → SDL_GetWindowWMInfo(window, ...)).
+    if (hWindow && SDL_GetWindowWMInfo) {
+      SDL_SysWMinfo wmInfo = { };
+      SDL_VERSION(&wmInfo.version);
+      if (SDL_GetWindowWMInfo(reinterpret_cast<SDL_Window*>(hWindow), &wmInfo) &&
+          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
+          wmInfo.info.android.window) {
+        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
+          wmInfo.info.android.window };
+        return create(instance, &createInfo, nullptr, pSurface);
+      }
+    }
+
+    // 3. Fallback: SDL_GetWindowWMInfo on portWindowOverride (set by
+    //    dxvk_set_window_override() from the port scanner)
     if (portWindowOverride && SDL_GetWindowWMInfo) {
       SDL_SysWMinfo wmInfo = { };
       SDL_VERSION(&wmInfo.version);
@@ -340,7 +354,7 @@ namespace dxvk::wsi {
       }
     }
 
-    // 3. Last resort: SDL_Vulkan_CreateSurface
+    // 4. Last resort: SDL_Vulkan_CreateSurface
     if (SDL_Vulkan_CreateSurface && SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
       return VK_SUCCESS;
 
