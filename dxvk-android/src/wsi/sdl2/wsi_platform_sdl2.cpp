@@ -333,9 +333,9 @@ namespace dxvk::wsi {
       if (SDL_GetWindowWMInfo(portWindowOverride, wmInfo)) {
         int subsystem = *reinterpret_cast<int*>(wmInfo + 4);
         if (subsystem == 9) {  // SDL_SYSWM_ANDROID
-          ANativeWindow* win = *reinterpret_cast<ANativeWindow**>(wmInfo + 8);
-          if (win) {
-            VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, win };
+          void* winPtr = *reinterpret_cast<void**>(wmInfo + 8);
+          if (winPtr) {
+            VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, static_cast<ANativeWindow*>(winPtr) };
             return create(instance, &createInfo, nullptr, pSurface);
           }
         }
