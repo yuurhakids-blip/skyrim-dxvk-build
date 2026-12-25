@@ -106,6 +106,7 @@ namespace dxvk::vk {
     VULKAN_FN(vkGetPhysicalDeviceQueueFamilyProperties2);
     VULKAN_FN(vkGetPhysicalDeviceSparseImageFormatProperties);
     VULKAN_FN(vkGetPhysicalDeviceSparseImageFormatProperties2);
+    VULKAN_FN(vkGetPhysicalDeviceExternalSemaphoreProperties);
 
     #ifdef VK_KHR_get_surface_capabilities2
     VULKAN_FN(vkGetPhysicalDeviceSurfaceCapabilities2KHR);
@@ -174,6 +175,8 @@ namespace dxvk::vk {
     VULKAN_FN(vkQueueSubmit);
     VULKAN_FN(vkQueueSubmit2);
     VULKAN_FN(vkQueueWaitIdle);
+    VULKAN_FN(vkWaitSemaphores);
+    VULKAN_FN(vkGetSemaphoreCounterValue);
     VULKAN_FN(vkDeviceWaitIdle);
     VULKAN_FN(vkAllocateMemory);
     VULKAN_FN(vkFreeMemory);

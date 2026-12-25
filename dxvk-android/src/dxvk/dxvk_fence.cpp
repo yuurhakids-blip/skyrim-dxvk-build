@@ -16,6 +16,7 @@ namespace dxvk {
 
     VkExternalSemaphoreFeatureFlags externalFeatures = 0;
 
+    #ifdef VK_USE_PLATFORM_WIN32_KHR
     if (info.sharedType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_FLAG_BITS_MAX_ENUM) {
       auto vki = device->adapter()->vki();
 
@@ -33,6 +34,22 @@ namespace dxvk {
       else
         Logger::warn(str::format("Exporting semaphores of type ", info.sharedType, " not supported by device"));
     }
+
+    if (info.sharedHandle != INVALID_HANDLE_VALUE) {
+      if (externalFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) {
+        VkImportSemaphoreWin32HandleInfoKHR importInfo = { VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR };
+        importInfo.semaphore = m_semaphore;
+        importInfo.handleType = info.sharedType;
+        importInfo.handle = info.sharedHandle;
+
+        vr = m_vkd->vkImportSemaphoreWin32HandleKHR(m_vkd->device(), &importInfo);
+        if (vr != VK_SUCCESS)
+          throw DxvkError("Failed to import timeline semaphore");
+      } else {
+        Logger::warn(str::format("Importing semaphores of type ", info.sharedType, " not supported by device"));
+      }
+    }
+    #endif
 
     VkSemaphoreCreateInfo semaphoreInfo = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &typeInfo };
 
@@ -166,6 +183,7 @@ namespace dxvk {
   }
 
   HANDLE DxvkFence::sharedHandle() const {
+    #ifdef VK_USE_PLATFORM_WIN32_KHR
     if (m_info.sharedType == VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_FLAG_BITS_MAX_ENUM)
       return INVALID_HANDLE_VALUE;
 
@@ -180,5 +198,8 @@ namespace dxvk {
       Logger::err(str::format("Failed to get semaphore handle: ", vr));
 
     return sharedHandle;
+    #else
+    return INVALID_HANDLE_VALUE;
+    #endif
   }
 }
