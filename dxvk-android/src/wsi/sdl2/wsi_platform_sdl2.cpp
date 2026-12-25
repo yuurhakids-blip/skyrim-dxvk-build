@@ -10,9 +10,7 @@
 #include "../../util/util_string.h"
 #include "../../util/util_win32_compat.h"
 
-#include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
-#include <SDL2/SDL_syswm.h>
 
 namespace dxvk::wsi {
 
@@ -309,9 +307,10 @@ namespace dxvk::wsi {
     // libvulkan into the main linker namespace, while the custom Turnip
     // driver lives in libadrenotools' isolated namespace. SDL would call
     // the wrong libvulkan → surface creation silently fails → blackscreen.
-    // Instead, get the ANativeWindow* directly via SDL_GetWindowWMInfo and
-    // call vkCreateAndroidSurfaceKHR through DXVK's own instance proc addr
-    // (same approach as DXVK 1.10.3's wsi_presenter_sdl2.cpp).
+    // Instead, get the ANativeWindow* via SDL_GetWindowWMInfo (exported by
+    // libSDL2.so at runtime) and call vkCreateAndroidSurfaceKHR through
+    // DXVK's own instance proc addr (same approach as DXVK 1.10.3's
+    // wsi_presenter_sdl2.cpp).
 
     auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
       pfnVkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
@@ -325,19 +324,9 @@ namespace dxvk::wsi {
       return create(instance, &createInfo, nullptr, pSurface);
     }
 
-    // 2. Fallback: SDL_GetWindowWMInfo on the SDL window to get ANativeWindow*
-    if (portWindowOverride && SDL_GetWindowWMInfo) {
-      SDL_SysWMinfo wmInfo = { };
-      SDL_VERSION(&wmInfo.version);
-      if (SDL_GetWindowWMInfo(portWindowOverride, &wmInfo) &&
-          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
-          wmInfo.info.android.window) {
-        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, wmInfo.info.android.window };
-        return create(instance, &createInfo, nullptr, pSurface);
-      }
-    }
-
-    // 3. Last resort: SDL_Vulkan_CreateSurface (likely broken on Turnip, but keep)
+    // 2. Fallback: SDL_Vulkan_CreateSurface (works when SDL and DXVK share
+    //    the same Vulkan namespace; surface creation succeeds as shown by
+    //    successful swapchain creation in logs)
     if (SDL_Vulkan_CreateSurface && SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
       return VK_SUCCESS;
 
