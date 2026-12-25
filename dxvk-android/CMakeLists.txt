@@ -134,13 +134,22 @@ target_compile_definitions(dxvk_d3d9 PRIVATE NOMINMAX _WIN32_WINNT=0xa00 DXVK_NA
     DXVK_WSI_SDL2 DXVK_PLATFORM_LINUX _FILE_OFFSET_BITS=64)
 # Match GitHub Actions workflow 1.10.3.yml build flags:
 # -fPIC: required for Android shared libraries (without it, dlopen fails → GLES fallback)
-# -O2/Release: optimization
+# -O3: target options apply AFTER CMAKE_CXX_FLAGS_RELEASE, so -O2 here would
+#      override the Release -O3; set explicitly.
+# -fno-semantic-interposition: all symbols are default-visibility (dlsym needs
+#      them); without this, every cross-TU call to an exported function pays
+#      an interposition check / PLT indirection.
+# -flto=thin: cross-TU inlining (context/barrier/pipelayout); desktop DXVK
+#      builds with b_lto=true by default. lld (NDK default) supports thin LTO.
 # -std=c++17: C++ standard
 target_compile_options(dxvk_d3d9 PRIVATE
     -fPIC
-    -O2
+    -O3
+    -fno-semantic-interposition
+    -flto=thin
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdint>"
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring>"
     -Wno-deprecated-declarations -Wno-everything -fvisibility=default)
 target_compile_options(dxvk_d3d9 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=c++17>)
+target_link_options(dxvk_d3d9 PRIVATE -flto=thin)
 target_link_libraries(dxvk_d3d9 PRIVATE SDL2 vulkan $<$<BOOL:${ANDROID}>:log>)
