@@ -61,16 +61,6 @@ add_library(dxvk_d3d9 SHARED
     src/dxbc/dxbc_options.cpp
     src/dxbc/dxbc_reader.cpp
     src/dxbc/dxbc_util.cpp
-    src/dxgi/dxgi_adapter.cpp
-    src/dxgi/dxgi_enums.cpp
-    src/dxgi/dxgi_factory.cpp
-    src/dxgi/dxgi_format.cpp
-    src/dxgi/dxgi_main.cpp
-    src/dxgi/dxgi_monitor.cpp
-    src/dxgi/dxgi_options.cpp
-    src/dxgi/dxgi_output.cpp
-    src/dxgi/dxgi_surface.cpp
-    src/dxgi/dxgi_swapchain.cpp
     src/dxvk/dxvk_adapter.cpp
     src/dxvk/dxvk_barrier.cpp
     src/dxvk/dxvk_buffer.cpp
