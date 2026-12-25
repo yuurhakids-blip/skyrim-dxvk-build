@@ -45,6 +45,12 @@ namespace dxvk::wsi {
         throw DxvkError("SDL2 WSI: Failed to load " #name "."); \
       }
     #include "wsi_platform_sdl2_funcs.h"
+
+    // Auto-detect the SDL window so that createSurface() works even when the
+    // port never calls dxvk_set_window_override(). SDL window IDs typically
+    // start at 1 for the first window.
+    if (SDL_GetWindowFromID && !portWindowOverride)
+      portWindowOverride = SDL_GetWindowFromID(1);
   }
 
   Sdl2WsiDriver::~Sdl2WsiDriver() {
