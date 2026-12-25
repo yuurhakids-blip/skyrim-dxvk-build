@@ -11,6 +11,7 @@
 #include "../../util/util_win32_compat.h"
 
 #include <SDL2/SDL_vulkan.h>
+#include <SDL2/SDL_syswm.h>
 
 namespace dxvk::wsi {
 
@@ -303,30 +304,43 @@ namespace dxvk::wsi {
           PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
           VkInstance          instance,
           VkSurfaceKHR*       pSurface) {
-    NativeSurface ns;
-    if (!nativeSurface(hWindow, &ns) || !ns.window) {
-      // Fallback: the port may not have called dxvk_native_surface() yet, or
-      // the guest HWND doesn't match. Use SDL_Vulkan_CreateSurface directly
-      // with the SDL window registered via dxvk_set_window_override().
-      if (portWindowOverride && SDL_Vulkan_CreateSurface) {
-        if (SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
-          return VK_SUCCESS;
-      }
-      return VK_ERROR_INITIALIZATION_FAILED;
-    }
+    // On Android with Turnip, SDL_Vulkan_CreateSurface loads the system
+    // libvulkan into the main linker namespace, while the custom Turnip
+    // driver lives in libadrenotools' isolated namespace. SDL would call
+    // the wrong libvulkan → surface creation silently fails → blackscreen.
+    // Instead, get the ANativeWindow* directly via SDL_GetWindowWMInfo and
+    // call vkCreateAndroidSurfaceKHR through DXVK's own instance proc addr
+    // (same approach as DXVK 1.10.3's wsi_presenter_sdl2.cpp).
 
     auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
       pfnVkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
     if (!create)
       return VK_ERROR_EXTENSION_NOT_PRESENT;
 
-    VkAndroidSurfaceCreateInfoKHR createInfo;
-    createInfo.sType      = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
-    createInfo.pNext      = nullptr;
-    createInfo.flags      = 0;
-    createInfo.window     = static_cast<ANativeWindow*>(ns.window);
+    // 1. Try nativeSurface() (set by dxvk_native_surface() from the port)
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns) && ns.window) {
+      VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, ns.window };
+      return create(instance, &createInfo, nullptr, pSurface);
+    }
 
-    return create(instance, &createInfo, nullptr, pSurface);
+    // 2. Fallback: SDL_GetWindowWMInfo on the SDL window to get ANativeWindow*
+    if (portWindowOverride && SDL_GetWindowWMInfo) {
+      SDL_SysWMinfo wmInfo = { };
+      SDL_VERSION(&wmInfo.version);
+      if (SDL_GetWindowWMInfo(portWindowOverride, &wmInfo) &&
+          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
+          wmInfo.info.android.window) {
+        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, wmInfo.info.android.window };
+        return create(instance, &createInfo, nullptr, pSurface);
+      }
+    }
+
+    // 3. Last resort: SDL_Vulkan_CreateSurface (likely broken on Turnip, but keep)
+    if (SDL_Vulkan_CreateSurface && SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
+      return VK_SUCCESS;
+
+    return VK_ERROR_INITIALIZATION_FAILED;
   }
 
   static bool createSdl2WsiDriver(WsiDriver **driver) {
