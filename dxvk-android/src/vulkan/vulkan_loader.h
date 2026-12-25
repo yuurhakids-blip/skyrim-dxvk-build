@@ -198,6 +198,8 @@ namespace dxvk::vk {
     VULKAN_FN(vkGetImageMemoryRequirements2);
     VULKAN_FN(vkGetImageSparseMemoryRequirements);
     VULKAN_FN(vkGetImageSparseMemoryRequirements2);
+    VULKAN_FN(vkGetDeviceBufferMemoryRequirements);
+    VULKAN_FN(vkGetDeviceImageMemoryRequirements);
     VULKAN_FN(vkQueueBindSparse);
     VULKAN_FN(vkCreateFence);
     VULKAN_FN(vkDestroyFence);

@@ -425,8 +425,10 @@ namespace dxvk {
     if (info.sharedExport.handleTypes)
       info.sharedExport.pNext = std::exchange(memoryInfo.pNext, &info.sharedExport);
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
     if (info.sharedImportWin32.handleType)
       info.sharedImportWin32.pNext = std::exchange(memoryInfo.pNext, &info.sharedImportWin32);
+#endif
 
     if (info.dedicated.buffer || info.dedicated.image)
       info.dedicated.pNext = std::exchange(memoryInfo.pNext, &info.dedicated);
