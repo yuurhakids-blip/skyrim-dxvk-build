@@ -10,7 +10,9 @@
 #include "../../util/util_string.h"
 #include "../../util/util_win32_compat.h"
 
+#include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
+#include <SDL2/SDL_syswm.h>
 
 namespace dxvk::wsi {
 
@@ -325,20 +327,16 @@ namespace dxvk::wsi {
     }
 
     // 2. Fallback: SDL_GetWindowWMInfo to get ANativeWindow* directly.
-    //    SDL_SysWMinfo layout: SDL_version(4 bytes) + SDL_SYSWM_TYPE(4 bytes)
-    //    + union starting at offset 8; info.android.window is at offset 8.
-    //    SDL_SYSWM_ANDROID = 9.
+    //    Same approach as DXVK 1.10.3's wsi_presenter_sdl2.cpp.
     if (portWindowOverride && SDL_GetWindowWMInfo) {
-      uint8_t wmInfo[64] = { };
-      if (SDL_GetWindowWMInfo(portWindowOverride, wmInfo)) {
-        int subsystem = *reinterpret_cast<int*>(wmInfo + 4);
-        if (subsystem == 9) {  // SDL_SYSWM_ANDROID
-          void* winPtr = *reinterpret_cast<void**>(wmInfo + 8);
-          if (winPtr) {
-            VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, static_cast<ANativeWindow*>(winPtr) };
-            return create(instance, &createInfo, nullptr, pSurface);
-          }
-        }
+      SDL_SysWMinfo wmInfo = { };
+      SDL_VERSION(&wmInfo.version);
+      if (SDL_GetWindowWMInfo(portWindowOverride, &wmInfo) &&
+          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
+          wmInfo.info.android.window) {
+        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
+          wmInfo.info.android.window };
+        return create(instance, &createInfo, nullptr, pSurface);
       }
     }
 
