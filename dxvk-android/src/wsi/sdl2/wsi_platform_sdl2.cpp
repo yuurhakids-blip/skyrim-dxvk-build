@@ -1,6 +1,10 @@
 #if defined(DXVK_WSI_SDL2)
 
 #include "wsi_platform_sdl2.h"
+#include "wsi_native_surface.h"
+#include <wsi/native_sdl2.h>
+#include <vulkan/vulkan_android.h>
+
 #include "../../util/util_error.h"
 #include "../../util/util_string.h"
 #include "../../util/util_win32_compat.h"
@@ -8,6 +12,14 @@
 #include <SDL2/SDL_vulkan.h>
 
 namespace dxvk::wsi {
+
+  static inline void convertMode(const SDL_DisplayMode& mode, WsiMode* pMode) {
+    pMode->width       = uint32_t(mode.w);
+    pMode->height      = uint32_t(mode.h);
+    pMode->refreshRate = WsiRational{ uint32_t(mode.refresh_rate) * 1000u, 1000u };
+    pMode->bitsPerPixel = 32u;
+    pMode->interlaced  = false;
+  }
 
   Sdl2WsiDriver::Sdl2WsiDriver() {
     libsdl = LoadLibraryA( // FIXME: Get soname as string from meson
@@ -48,6 +60,254 @@ namespace dxvk::wsi {
       throw DxvkError(str::format("SDL2 WSI: Failed to get instance extensions. ", SDL_GetError()));
 
     return extensionNames;
+  }
+
+  // === Monitor ===
+
+  HMONITOR Sdl2WsiDriver::getDefaultMonitor() {
+    return toHmonitor(0);
+  }
+
+  HMONITOR Sdl2WsiDriver::enumMonitors(uint32_t index) {
+    return isDisplayValid(static_cast<int32_t>(index))
+           ? toHmonitor(static_cast<int32_t>(index))
+           : nullptr;
+  }
+
+  HMONITOR Sdl2WsiDriver::enumMonitors(
+          const LUID *adapterLUID[], uint32_t numLUIDs, uint32_t index) {
+    return enumMonitors(index);
+  }
+
+  bool Sdl2WsiDriver::getDisplayName(
+          HMONITOR         hMonitor,
+          WCHAR            (&Name)[32]) {
+    const int32_t displayId = fromHmonitor(hMonitor);
+    if (!isDisplayValid(displayId))
+      return false;
+    const char* name = SDL_GetDisplayName(displayId);
+    if (!name)
+      return false;
+    size_t len = strnlen(name, 31);
+    for (size_t i = 0; i < len; i++)
+      Name[i] = WCHAR(name[i]);
+    Name[len] = L'\0';
+    return true;
+  }
+
+  bool Sdl2WsiDriver::getDesktopCoordinates(
+          HMONITOR         hMonitor,
+          RECT*            pRect) {
+    const int32_t displayId = fromHmonitor(hMonitor);
+    if (!isDisplayValid(displayId))
+      return false;
+    int x, y;
+    if (SDL_GetDisplayBounds(displayId, &x, &y) != 0)
+      return false;
+    pRect->left   = x;
+    pRect->top    = y;
+    SDL_DisplayMode mode;
+    if (SDL_GetCurrentDisplayMode(displayId, &mode) != 0)
+      return false;
+    pRect->right  = x + static_cast<LONG>(mode.w);
+    pRect->bottom = y + static_cast<LONG>(mode.h);
+    return true;
+  }
+
+  bool Sdl2WsiDriver::getDisplayMode(
+          HMONITOR         hMonitor,
+          uint32_t         modeNumber,
+          WsiMode*         pMode) {
+    const int32_t displayId = fromHmonitor(hMonitor);
+    if (!isDisplayValid(displayId))
+      return false;
+    SDL_DisplayMode mode;
+    if (SDL_GetDisplayMode(displayId, static_cast<int>(modeNumber), &mode) != 0)
+      return false;
+    return convertMode(mode, pMode);
+  }
+
+  bool Sdl2WsiDriver::getCurrentDisplayMode(
+          HMONITOR         hMonitor,
+          WsiMode*         pMode) {
+    const int32_t displayId = fromHmonitor(hMonitor);
+    if (!isDisplayValid(displayId))
+      return false;
+    SDL_DisplayMode mode;
+    if (SDL_GetCurrentDisplayMode(displayId, &mode) != 0)
+      return false;
+    return convertMode(mode, pMode);
+  }
+
+  bool Sdl2WsiDriver::getDesktopDisplayMode(
+          HMONITOR         hMonitor,
+          WsiMode*         pMode) {
+    return getCurrentDisplayMode(hMonitor, pMode);
+  }
+
+  WsiEdidData Sdl2WsiDriver::getMonitorEdid(HMONITOR hMonitor) {
+    return WsiEdidData();
+  }
+
+  // === Window ===
+
+  void Sdl2WsiDriver::getWindowSize(
+          HWND      hWindow,
+          uint32_t* pWidth,
+          uint32_t* pHeight) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) {
+      if (pWidth)  *pWidth  = ns.width;
+      if (pHeight) *pHeight = ns.height;
+      return;
+    }
+    SDL_Window* window = fromHwnd(hWindow);
+    if (!window)
+      return;
+    int32_t w, h;
+    SDL_GetWindowSize(window, &w, &h);
+    if (pWidth)  *pWidth  = uint32_t(w);
+    if (pHeight) *pHeight = uint32_t(h);
+  }
+
+  void Sdl2WsiDriver::resizeWindow(
+          HWND             hWindow,
+          DxvkWindowState* pState,
+          uint32_t         width,
+          uint32_t         height) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return;
+    SDL_Window* window = fromHwnd(hWindow);
+    if (window)
+      SDL_SetWindowSize(window, int32_t(width), int32_t(height));
+  }
+
+  bool Sdl2WsiDriver::setWindowMode(
+          HMONITOR         hMonitor,
+          HWND             hWindow,
+    const WsiMode&         mode) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return true;
+    const int32_t displayId = fromHmonitor(hMonitor);
+    SDL_Window* window      = fromHwnd(hWindow);
+    if (!window || !isDisplayValid(displayId))
+      return false;
+
+    SDL_DisplayMode wantedMode = { };
+    wantedMode.w            = mode.width;
+    wantedMode.h            = mode.height;
+    wantedMode.refresh_rate = mode.refreshRate.numerator != 0
+      ? mode.refreshRate.numerator / mode.refreshRate.denominator
+      : 0;
+
+    SDL_DisplayMode modeSdl = { };
+    if (SDL_GetClosestDisplayMode(displayId, &wantedMode, &modeSdl) == nullptr)
+      return false;
+    if (SDL_SetWindowDisplayMode(window, &modeSdl) != 0)
+      return false;
+    return true;
+  }
+
+  bool Sdl2WsiDriver::enterFullscreenMode(
+          HMONITOR         hMonitor,
+          HWND             hWindow,
+          DxvkWindowState* pState,
+          [[maybe_unused]]
+          bool             modeSwitch) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return true;
+    const int32_t displayId = fromHmonitor(hMonitor);
+    SDL_Window* window      = fromHwnd(hWindow);
+    if (!window || !isDisplayValid(displayId))
+      return false;
+
+    const uint32_t flags = SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (SDL_SetWindowFullscreen(window, flags) != 0) {
+      Logger::err(str::format("SDL2 WSI: enterFullscreenMode: SDL_SetWindowFullscreen: ", SDL_GetError()));
+      return false;
+    }
+    return true;
+  }
+
+  bool Sdl2WsiDriver::leaveFullscreenMode(
+          HWND             hWindow,
+          DxvkWindowState* pState,
+          [[maybe_unused]]
+          bool             restoreCoordinates) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return true;
+    SDL_Window* window = fromHwnd(hWindow);
+    if (!window)
+      return true;
+    if (SDL_SetWindowFullscreen(window, 0) != 0) {
+      Logger::err(str::format("SDL2 WSI: leaveFullscreenMode: SDL_SetWindowFullscreen: ", SDL_GetError()));
+      return false;
+    }
+    return true;
+  }
+
+  bool Sdl2WsiDriver::restoreDisplayMode() {
+    return true;
+  }
+
+  HMONITOR Sdl2WsiDriver::getWindowMonitor(HWND hWindow) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return toHmonitor(0);
+    SDL_Window* window = fromHwnd(hWindow);
+    if (!window)
+      return nullptr;
+    return toHmonitor(SDL_GetWindowDisplayIndex(window));
+  }
+
+  bool Sdl2WsiDriver::isWindow(HWND hWindow) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return true;
+    return fromHwnd(hWindow) != nullptr;
+  }
+
+  bool Sdl2WsiDriver::isMinimized(HWND hWindow) {
+    NativeSurface ns;
+    if (nativeSurface(hWindow, &ns)) return false;
+    SDL_Window* window = fromHwnd(hWindow);
+    if (!window)
+      return false;
+    return (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+  }
+
+  bool Sdl2WsiDriver::isOccluded(HWND hWindow) {
+    return false;
+  }
+
+  void Sdl2WsiDriver::updateFullscreenWindow(
+          HMONITOR hMonitor,
+          HWND     hWindow,
+          bool     forceTopmost) {
+    // No-op on Android: fullscreen state is managed by the app/SDL.
+  }
+
+  // === Surface ===
+
+  VkResult Sdl2WsiDriver::createSurface(
+          HWND                hWindow,
+          PFN_vkGetInstanceProcAddr pfnVkGetInstanceProcAddr,
+          VkInstance          instance,
+          VkSurfaceKHR*       pSurface) {
+    NativeSurface ns;
+    if (!nativeSurface(hWindow, &ns) || !ns.window)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+    auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
+      pfnVkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
+    if (!create)
+      return VK_ERROR_EXTENSION_NOT_PRESENT;
+
+    VkAndroidSurfaceCreateInfoKHR createInfo;
+    createInfo.sType      = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
+    createInfo.pNext      = nullptr;
+    createInfo.flags      = 0;
+    createInfo.window     = ns.window;
+
+    return create(instance, &createInfo, nullptr, pSurface);
   }
 
   static bool createSdl2WsiDriver(WsiDriver **driver) {
