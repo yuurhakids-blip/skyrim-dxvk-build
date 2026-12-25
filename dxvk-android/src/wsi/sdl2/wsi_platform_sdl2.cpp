@@ -320,7 +320,7 @@ namespace dxvk::wsi {
     // 1. Try nativeSurface() (set by dxvk_native_surface() from the port)
     NativeSurface ns;
     if (nativeSurface(hWindow, &ns) && ns.window) {
-      VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, ns.window };
+      VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, static_cast<ANativeWindow*>(ns.window) };
       return create(instance, &createInfo, nullptr, pSurface);
     }
 
