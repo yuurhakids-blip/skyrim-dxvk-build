@@ -15,4 +15,5 @@ SDL_PROC(void, SDL_SetWindowSize, (SDL_Window*, int, int))
 SDL_PROC(SDL_bool, SDL_Vulkan_CreateSurface, (SDL_Window*, VkInstance, VkSurfaceKHR*))
 SDL_PROC(SDL_bool, SDL_Vulkan_GetInstanceExtensions, (SDL_Window*, unsigned int*, const char**))
 SDL_PROC(int, SDL_Vulkan_LoadLibrary, (const char*))
+SDL_PROC(int, SDL_GetWindowWMInfo, (SDL_Window*, void*))
 #undef SDL_PROC

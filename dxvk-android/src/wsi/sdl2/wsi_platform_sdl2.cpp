@@ -324,9 +324,25 @@ namespace dxvk::wsi {
       return create(instance, &createInfo, nullptr, pSurface);
     }
 
-    // 2. Fallback: SDL_Vulkan_CreateSurface (works when SDL and DXVK share
-    //    the same Vulkan namespace; surface creation succeeds as shown by
-    //    successful swapchain creation in logs)
+    // 2. Fallback: SDL_GetWindowWMInfo to get ANativeWindow* directly.
+    //    SDL_SysWMinfo layout: SDL_version(4 bytes) + SDL_SYSWM_TYPE(4 bytes)
+    //    + union starting at offset 8; info.android.window is at offset 8.
+    //    SDL_SYSWM_ANDROID = 9.
+    if (portWindowOverride && SDL_GetWindowWMInfo) {
+      uint8_t wmInfo[64] = { };
+      if (SDL_GetWindowWMInfo(portWindowOverride, wmInfo)) {
+        int subsystem = *reinterpret_cast<int*>(wmInfo + 4);
+        if (subsystem == 9) {  // SDL_SYSWM_ANDROID
+          ANativeWindow* win = *reinterpret_cast<ANativeWindow**>(wmInfo + 8);
+          if (win) {
+            VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, win };
+            return create(instance, &createInfo, nullptr, pSurface);
+          }
+        }
+      }
+    }
+
+    // 3. Last resort: SDL_Vulkan_CreateSurface
     if (SDL_Vulkan_CreateSurface && SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
       return VK_SUCCESS;
 
