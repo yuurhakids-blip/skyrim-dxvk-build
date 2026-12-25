@@ -3,6 +3,7 @@
 #include "wsi_platform_sdl2.h"
 #include "wsi_native_surface.h"
 #include <wsi/native_sdl2.h>
+#include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
 
 #include "../../util/util_error.h"
@@ -101,10 +102,10 @@ namespace dxvk::wsi {
     const int32_t displayId = fromHmonitor(hMonitor);
     if (!isDisplayValid(displayId))
       return false;
-    int x, y;
-    if (SDL_GetDisplayBounds(displayId, &x, &y) != 0)
+    SDL_Rect bounds;
+    if (SDL_GetDisplayBounds(displayId, &bounds) != 0)
       return false;
-    pRect->left   = x;
+    pRect->left   = bounds.x;
     pRect->top    = y;
     SDL_DisplayMode mode;
     if (SDL_GetCurrentDisplayMode(displayId, &mode) != 0)
@@ -124,7 +125,8 @@ namespace dxvk::wsi {
     SDL_DisplayMode mode;
     if (SDL_GetDisplayMode(displayId, static_cast<int>(modeNumber), &mode) != 0)
       return false;
-    return convertMode(mode, pMode);
+    convertMode(mode, pMode);
+    return true;
   }
 
   bool Sdl2WsiDriver::getCurrentDisplayMode(
@@ -136,7 +138,8 @@ namespace dxvk::wsi {
     SDL_DisplayMode mode;
     if (SDL_GetCurrentDisplayMode(displayId, &mode) != 0)
       return false;
-    return convertMode(mode, pMode);
+    convertMode(mode, pMode);
+    return true;
   }
 
   bool Sdl2WsiDriver::getDesktopDisplayMode(
@@ -305,7 +308,7 @@ namespace dxvk::wsi {
     createInfo.sType      = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
     createInfo.pNext      = nullptr;
     createInfo.flags      = 0;
-    createInfo.window     = ns.window;
+    createInfo.window     = static_cast<ANativeWindow*>(ns.window);
 
     return create(instance, &createInfo, nullptr, pSurface);
   }
