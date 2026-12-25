@@ -403,9 +403,7 @@ namespace dxvk::vk {
     VULKAN_FN(vkCmdSetEvent2);
 
     // Extension functions used by DXVK 2.4.1
-    #ifdef VK_EXT_alpha_to_coverage_enable
     VULKAN_FN(vkCmdSetAlphaToCoverageEnableEXT);
-    #endif
     #ifdef VK_EXT_depth_clip_enable
     VULKAN_FN(vkCmdSetDepthClipEnableEXT);
     #endif
@@ -415,10 +413,17 @@ namespace dxvk::vk {
     #ifdef VK_EXT_extended_dynamic_state
     VULKAN_FN(vkCmdSetRasterizationSamplesEXT);
     VULKAN_FN(vkCmdSetSampleMaskEXT);
+    VULKAN_FN(vkCmdSetViewportWithCount);
     #endif
     #ifdef VK_KHR_index_type_uint8
     VULKAN_FN(vkCmdBindIndexBuffer2KHR);
     #endif
+
+    // Vulkan 1.3 core
+    VULKAN_FN(vkCmdWriteTimestamp2);
+
+    // Core Vulkan functions missing from DeviceFn
+    VULKAN_FN(vkResetQueryPool);
   };
   
 }
