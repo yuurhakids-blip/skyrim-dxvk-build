@@ -33,6 +33,9 @@ add_library(dxvk_d3d9 SHARED
     src/d3d9/d3d9_util.cpp
     src/d3d9/d3d9_vertex_declaration.cpp
     src/d3d9/d3d9_volume.cpp
+    src/d3d9/d3d9_bridge.cpp
+    src/d3d9/d3d9_interop.cpp
+    src/d3d9/d3d9_on_12.cpp
     src/d3d9/d3d9_mem.cpp
     src/d3d9/d3d9_window.cpp
     src/dxso/dxso_analysis.cpp
@@ -121,6 +124,7 @@ add_library(dxvk_d3d9 SHARED
     src/util/log/log_debug.cpp
     src/util/thread.cpp
     src/util/util_sleep.cpp
+    src/util/util_flush.cpp
     src/util/util_env.cpp
     src/util/util_fps_limiter.cpp
     src/util/util_gdi.cpp
@@ -135,6 +139,7 @@ add_library(dxvk_d3d9 SHARED
     src/vulkan/vulkan_loader.cpp
     src/vulkan/vulkan_names.cpp
     src/wsi/wsi_platform.cpp
+    src/wsi/wsi_edid.cpp
     src/wsi/sdl2/wsi_platform_sdl2.cpp
     src/wsi/sdl2/wsi_native_surface.cpp)
 target_include_directories(dxvk_d3d9 PRIVATE
