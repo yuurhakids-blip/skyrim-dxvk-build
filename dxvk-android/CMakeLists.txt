@@ -8,6 +8,7 @@ add_library(dxvk_d3d9 SHARED
     src/d3d9/d3d9_buffer.cpp
     src/d3d9/d3d9_common_buffer.cpp
     src/d3d9/d3d9_common_texture.cpp
+    src/d3d9/d3d9_constant_buffer.cpp
     src/d3d9/d3d9_cursor.cpp
     src/d3d9/d3d9_device.cpp
     src/d3d9/d3d9_fixed_function.cpp
