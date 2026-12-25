@@ -13,6 +13,7 @@ namespace vr {
 namespace dxvk {
 
   class DxvkInstance;
+  class DxvkAdapter;
 
   /**
    * \brief OpenVR instance
