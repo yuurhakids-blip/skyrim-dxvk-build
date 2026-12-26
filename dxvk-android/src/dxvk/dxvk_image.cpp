@@ -42,7 +42,18 @@ namespace dxvk {
     if ((m_shared = canShareImage(info, createInfo.sharing)))
       externalInfo.pNext = std::exchange(info.pNext, &externalInfo);
 
-    if (m_vkd->vkCreateImage(m_vkd->device(), &info, nullptr, &m_image.image)) {
+    // Try to create image with requested format; on Android/Turnip some
+    // formats (e.g. R16G16_SFLOAT) are not supported by Gralloc. Fall back
+    // to R8G8B8A8_UNORM which is universally supported.
+    VkResult res = m_vkd->vkCreateImage(m_vkd->device(), &info, nullptr, &m_image.image);
+    if (res != VK_SUCCESS && info.format != VK_FORMAT_R8G8B8A8_UNORM) {
+      Logger::warn(str::format(
+        "DxvkImage: Failed to create image with format ", info.format,
+        ", falling back to VK_FORMAT_R8G8B8A8_UNORM"));
+      info.format = VK_FORMAT_R8G8B8A8_UNORM;
+      res = m_vkd->vkCreateImage(m_vkd->device(), &info, nullptr, &m_image.image);
+    }
+    if (res != VK_SUCCESS) {
       throw DxvkError(str::format(
         "DxvkImage: Failed to create image:",
         "\n  Type:            ", info.imageType,
