@@ -313,46 +313,57 @@ namespace dxvk::wsi {
     // libSDL2.so) and call vkCreateAndroidSurfaceKHR through DXVK's own
     // instance proc addr (same approach as DXVK 1.10.3's
     // wsi_presenter_sdl2.cpp).
+    //
+    // SDL_SysWMinfo is not available in build headers (SDL_VIDEO_DRIVER_ANDROID
+    // not defined), so we read the struct as raw bytes:
+    //   offset 0: SDL_version (4 bytes)
+    //   offset 4: SDL_SYSWM_TYPE subsystem (4 bytes, =9 for Android)
+    //   offset 8: union start, android.window (void*) at offset 8
 
     auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
       pfnVkGetInstanceProcAddr(instance, "vkCreateAndroidSurfaceKHR"));
     if (!create)
       return VK_ERROR_EXTENSION_NOT_PRESENT;
 
+    // Helper lambda: try SDL_GetWindowWMInfo on a given SDL_Window*
+    auto tryWmInfo = [&](SDL_Window* window) -> VkResult {
+      if (!window || !SDL_GetWindowWMInfo)
+        return VK_ERROR_INITIALIZATION_FAILED;
+      uint8_t wmInfo[64] = { };
+      if (!SDL_GetWindowWMInfo(window, wmInfo))
+        return VK_ERROR_INITIALIZATION_FAILED;
+      int subsystem = *reinterpret_cast<int*>(wmInfo + 4);
+      if (subsystem != 9)  // SDL_SYSWM_ANDROID
+        return VK_ERROR_INITIALIZATION_FAILED;
+      void* winPtr = *reinterpret_cast<void**>(wmInfo + 8);
+      if (!winPtr)
+        return VK_ERROR_INITIALIZATION_FAILED;
+      VkAndroidSurfaceCreateInfoKHR createInfo =
+        { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
+          static_cast<ANativeWindow*>(winPtr) };
+      return create(instance, &createInfo, nullptr, pSurface);
+    };
+
     // 1. Try nativeSurface() (set by dxvk_native_surface() from the port)
     NativeSurface ns;
     if (nativeSurface(hWindow, &ns) && ns.window) {
-      VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0, static_cast<ANativeWindow*>(ns.window) };
+      VkAndroidSurfaceCreateInfoKHR createInfo =
+        { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
+          static_cast<ANativeWindow*>(ns.window) };
       return create(instance, &createInfo, nullptr, pSurface);
     }
 
     // 2. Fallback: SDL_GetWindowWMInfo on hWindow (same as DXVK 1.10.3's
     //    fromHwnd(hWindow) → SDL_GetWindowWMInfo(window, ...)).
-    if (hWindow && SDL_GetWindowWMInfo) {
-      SDL_SysWMinfo wmInfo = { };
-      SDL_VERSION(&wmInfo.version);
-      if (SDL_GetWindowWMInfo(reinterpret_cast<SDL_Window*>(hWindow), &wmInfo) &&
-          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
-          wmInfo.info.android.window) {
-        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
-          wmInfo.info.android.window };
-        return create(instance, &createInfo, nullptr, pSurface);
-      }
-    }
+    VkResult r = tryWmInfo(reinterpret_cast<SDL_Window*>(hWindow));
+    if (r == VK_SUCCESS)
+      return r;
 
     // 3. Fallback: SDL_GetWindowWMInfo on portWindowOverride (set by
     //    dxvk_set_window_override() from the port scanner)
-    if (portWindowOverride && SDL_GetWindowWMInfo) {
-      SDL_SysWMinfo wmInfo = { };
-      SDL_VERSION(&wmInfo.version);
-      if (SDL_GetWindowWMInfo(portWindowOverride, &wmInfo) &&
-          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
-          wmInfo.info.android.window) {
-        VkAndroidSurfaceCreateInfoKHR createInfo = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr, 0,
-          wmInfo.info.android.window };
-        return create(instance, &createInfo, nullptr, pSurface);
-      }
-    }
+    r = tryWmInfo(portWindowOverride);
+    if (r == VK_SUCCESS)
+      return r;
 
     // 4. Last resort: SDL_Vulkan_CreateSurface
     if (SDL_Vulkan_CreateSurface && SDL_Vulkan_CreateSurface(portWindowOverride, instance, pSurface))
